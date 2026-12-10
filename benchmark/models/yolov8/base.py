@@ -134,8 +134,10 @@ class YOLOv8FamilyBackend(DetectionBackend):
         tensor = tensor.to(self.device)
         out = self.model(tensor)
         pred = out[0] if isinstance(out, (tuple, list)) else out
+        nms_type, sigma, method = self.nms_config()
         return decode_yolov8(pred, self.num_classes, confidence, iou,
-                             scale, pad_x, pad_y, w, h)
+                             scale, pad_x, pad_y, w, h,
+                             nms_type=nms_type, sigma=sigma, method=method)
 
     def export(self, output_dir: str, format: str = "onnx") -> str:
         if format.lower() != "onnx":

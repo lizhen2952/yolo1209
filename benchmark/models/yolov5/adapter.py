@@ -147,8 +147,10 @@ class YOLOv5Backend(DetectionBackend):
         tensor, scale, pad_x, pad_y = prepare_input(image, self.input_size)
         tensor = tensor.to(self.device)
         pred = self.model(tensor)[0]
+        nms_type, sigma, method = self.nms_config()
         return decode_yolov5(pred, self.num_classes, confidence, iou,
-                             scale, pad_x, pad_y, w, h)
+                             scale, pad_x, pad_y, w, h,
+                             nms_type=nms_type, sigma=sigma, method=method)
 
     def export(self, output_dir: str, format: str = "onnx") -> str:
         if format.lower() != "onnx":

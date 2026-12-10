@@ -62,6 +62,13 @@ class DetectionBackend(ABC):
     def export(self, output_dir: str, format: str = "onnx") -> str:
         raise NotImplementedError(f"{self.name}: export({format}) 未实现")
 
+    def nms_config(self):
+        """返回 (type, sigma, method)：type 为 hard | soft。"""
+        c = self.config.get("nms") or {}
+        return (str(c.get("type", "hard")).lower(),
+                float(c.get("sigma", 0.5)),
+                str(c.get("method", "gaussian")).lower())
+
     # ---------- 模式 / 资源 ----------
     def set_train(self) -> None:
         if self.model is not None:

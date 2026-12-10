@@ -82,6 +82,11 @@ models:
     license: AGPL-3.0
 
 evaluation:
+  # NMS：hard（默认，过滤重叠框）| soft（保留并衰减重叠框分数）
+  nms:
+    type: hard
+    method: gaussian     # gaussian | linear
+    sigma: 0.5
   metrics: [mAP50, mAP50_95, AP75, precision, recall, per_class_ap, per_scene_recall, fps, latency_ms, peak_vram_mb, params, model_size]
   low_confidence_classes: [3]
   val_conf: 0.001
