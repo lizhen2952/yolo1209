@@ -16,14 +16,3 @@
 
 未打补丁，仅通过 `sys.path.append`（末尾追加，非插入）导入 `DetectionModel` 与 `v8DetectionLoss`，不使用 YOLO API / Trainer / CLI / 数据加载器。
 
-## mmdet_pkg（3.3.0，Apache-2.0）
-
-未打补丁；因缺 `mmcv._ext` 暂不可用。
-
-## rtdetr_official（Apache-2.0）
-
-未打补丁。
-
-## rfdetr_pkg（1.13.1，Apache-2.0）
-
-未打补丁。

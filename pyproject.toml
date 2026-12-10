@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "universal-detection-benchmark"
 version = "0.2.0"
-description = "Self-built object detection benchmark: TXT source of truth, dataset index, six native model backends, COCO evaluation"
+description = "YOLO detection benchmark (v5/v8/v11 x s/l): TXT source of truth, dataset index, native backends, COCO evaluation"
 requires-python = ">=3.10"
 dependencies = [
   "numpy",
@@ -16,9 +16,6 @@ dependencies = [
 
 [project.optional-dependencies]
 yolov5 = ["pandas", "ipython", "seaborn", "thop", "setuptools<81"]
-rtmdet = ["mmengine", "mmcv>=2.1.0"]
-rtdetrv2 = ["tensorboard", "faster-coco-eval"]
-rfdetr = ["pydantic>=2", "pyDeprecate>=0.12,<0.17", "timm", "supervision"]
 
 [tool.setuptools]
 packages = ["benchmark"]
