@@ -53,7 +53,8 @@ def main() -> None:
     ds = UnifiedDetectionDataset(index_dir, args.split, ds_cfg["source_root"],
                                  input_size=(img_size, img_size), max_items=args.limit)
 
-    backend = get_backend(model_cfg["name"])({"input_size": (img_size, img_size)})
+    backend = get_backend(model_cfg["name"])({"input_size": (img_size, img_size),
+                                                "variant": model_cfg.get("variant", "m")})
     backend.build(len(classes["classes"]))
     backend.to(resolve_device(args.device))
     if args.weights:

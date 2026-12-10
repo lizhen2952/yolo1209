@@ -24,15 +24,6 @@ def xywh2xyxy(b: torch.Tensor) -> torch.Tensor:
     return torch.stack([x - w / 2, y - h / 2, x + w / 2, y + h / 2], dim=-1)
 
 
-def nms(boxes: torch.Tensor, scores: torch.Tensor, iou: float) -> torch.Tensor:
-    """按类别的 batched NMS，boxes 为 xyxy。"""
-    from torchvision.ops import batched_nms
-
-    if boxes.numel() == 0:
-        return torch.zeros((0,), dtype=torch.long)
-    return batched_nms(boxes, scores, torch.zeros_like(scores, dtype=torch.long), iou)
-
-
 def restore(boxes: torch.Tensor, scale: float, pad_x: float, pad_y: float,
             orig_w: int, orig_h: int) -> torch.Tensor:
     b = boxes.clone().float()
@@ -82,27 +73,21 @@ def decode_yolov8(pred: torch.Tensor, strides, nc: int, conf: float, iou: float,
                   input_size: Tuple[int, int],
                   scale: float, pad_x: float, pad_y: float,
                   orig_w: int, orig_h: int) -> List[Dict[str, Any]]:
-    """YOLOv8/YOLO11 eval 输出：(1, 4+nc, N)，前 4 为 ltrb 距离（输入像素）。"""
+    """YOLOv8/YOLO11 eval 输出：(1, 4+nc, N)。
+
+    官方 Detect._inference 已执行 DFL + dist2bbox(xywh=True) * strides，
+    前 4 通道就是输入尺度的 (cx, cy, w, h) 像素值；这里只需转 xyxy，
+    不能再叠加 anchor 偏移（会导致二次解码、框全错）。
+    strides 参数仅为接口兼容保留，不参与计算。
+    """
     p = pred[0].transpose(0, 1)  # (N, 4+nc)
-    dist = p[:, :4]
     scores_all = p[:, 4:4 + nc]
     scores, cls = scores_all.max(dim=1)
     keep = scores > conf
     if keep.sum() == 0:
         return []
 
-    # anchors：按 stride 生成网格中心
-    anchor_parts = []
-    tw, th = input_size
-    feat_sizes = [(int(th / s), int(tw / s)) for s in strides]
-    for (h, w), s in zip(feat_sizes, strides):
-        ys, xs = torch.meshgrid(torch.arange(h), torch.arange(w), indexing="ij")
-        pts = torch.stack([(xs + 0.5) * s, (ys + 0.5) * s], dim=-1).reshape(-1, 2)
-        anchor_parts.append(pts)
-    anchors = torch.cat(anchor_parts, 0)[:dist.shape[0]]
-
-    lt, rb = dist[:, :2], dist[:, 2:]
-    boxes = torch.cat([anchors - lt, anchors + rb], 1)[keep]
+    boxes = xywh2xyxy(p[:, :4])[keep]
     s, c = scores[keep], cls[keep]
     from torchvision.ops import batched_nms
     i = batched_nms(boxes, s, c, iou)

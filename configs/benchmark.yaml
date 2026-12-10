@@ -1,7 +1,7 @@
 seed: 42
 input_size: [640, 640]
 epochs: 50
-amp: false
+amp: true          # 仅 CUDA 生效；CPU 自动禁用
 grad_accum: 1
 device: auto
 
@@ -9,8 +9,11 @@ models:
   - id: M1
     name: yolov5m
     family: yolo5
-    variant: m
+    variant: m          # m（团队指定）；可切 l，把 name 改成 yolov5l 并保持 variant: l
     enabled: true
+    optimizer: sgd
+    lr: 0.01
+    weight_decay: 0.0005
     source: official_ultralytics_yolov5_repo
     weights: pretrained/yolov5m.pt
     license: AGPL-3.0
@@ -18,16 +21,22 @@ models:
   - id: M2
     name: yolov8m
     family: yolo8
-    variant: m
+    variant: m          # 可切 l
     enabled: true
+    optimizer: adamw
+    lr: 0.001
+    weight_decay: 0.0005
     source: official_architecture_reference
     weights: pretrained/yolov8m.pt
     license: AGPL-3.0
   - id: M3
     name: yolo11m
     family: yolo11
-    variant: m
+    variant: m          # 可切 l
     enabled: true
+    optimizer: adamw
+    lr: 0.001
+    weight_decay: 0.0005
     source: official_architecture_reference
     weights: pretrained/yolo11m.pt
     license: AGPL-3.0

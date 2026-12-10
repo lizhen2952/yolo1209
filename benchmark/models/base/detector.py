@@ -37,7 +37,7 @@ class DetectionBackend(ABC):
     # ---------- 训练 ----------
     @abstractmethod
     def train_step(self, batch: Dict[str, Any]) -> Dict[str, float]:
-        """单 batch 前向 + 损失 + 反向（optimizer 由 Trainer 控制）。"""
+        """单 batch 前向 + 损失计算（不执行 backward；反向/AMP/梯度累积由 pipeline 控制）。"""
 
     def train(self, dataset, config: Dict[str, Any]) -> Dict[str, Any]:
         """高层训练入口（文档签名）。"""

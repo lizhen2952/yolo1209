@@ -85,6 +85,22 @@ python scripts/evaluate.py --model M1 --split val --weights runs/yolov5m/best.pt
 
 M4 需在云服务器安装与 CUDA/Torch 匹配的完整 `mmcv`；当前 `build()` 会明确报错，不伪装支持。
 
+### YOLO 三模型的变体与隔离
+
+- **变体**：默认 `m`（团队指定；开发文档原口径为 `s`，以团队决定为准）。支持切 `l`：
+
+  ```bash
+  python scripts/train.py --model M1 --epochs 50 --batch 8 --device cuda   # 默认 m
+  # 切 l：把 configs/benchmark.yaml 对应条目改为 name: yolov5l / variant: l
+  ```
+
+  三档实测规模：YOLOv5 m 20.89M / l 46.16M；YOLOv8 m 25.86M / l 43.63M；YOLO11 m 20.06M / l 25.31M。
+
+- **命名空间隔离**：环境里可能存在其它仓库的同名 `ultralytics`，直接 `import` 会拿到错误实现（实测旧版 loss 返回 tensor 而非 dict）。三个适配器统一通过 `benchmark/models/base/thirdparty.py::ensure_package` 校验来源，确保加载 `third_party/` 内官方源码；来源不符直接报错，不静默降级。
+- **官方源码补丁**：`third_party/yolov5_pkg` 打了 3 处最小补丁（移除 `sys.path` 注入、两处改包内绝对导入），见 `third_party/PATCHES.md`；模型结构与损失未改动。
+- **权重完整性**：`load()` 计算 SHA256，可通过配置 `weights_sha256` 强制校验，不匹配直接失败。
+- **导出**：`export(dir, "onnx")` 已实现（opset 12，动态 batch），实测 YOLOv5m 83 MB、YOLO11m 80 MB。
+
 ## 已知问题
 
 - **数据划分泄漏（P0）**：11 个场景全部跨 train/val/test，1711 帧均受影响（同一视频相邻帧同时进训练与测试）。现有划分未改动；需人工确认后按场景重新划分并重建索引。

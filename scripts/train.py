@@ -78,7 +78,8 @@ def main() -> None:
                                      max_items=args.limit or 64)
 
     backend_cls = get_backend(model_cfg["name"])
-    backend = backend_cls({"input_size": (img_size, img_size)})
+    backend = backend_cls({"input_size": (img_size, img_size),
+                           "variant": model_cfg.get("variant", "m")})
     device = resolve_device(args.device)
     backend.build(len(classes["classes"]))
     backend.to(device)
