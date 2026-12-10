@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""六种模型共用的 DetectionBackend 接口。
+"""多种模型共用的 DetectionBackend 接口。
 
 对外签名与开发文档一致：
     load(weights_path, device) / predict(image, conf, iou) /
@@ -65,9 +65,16 @@ class DetectionBackend(ABC):
     def nms_config(self):
         """返回 (type, sigma, method)：type 为 hard | soft。"""
         c = self.config.get("nms") or {}
-        return (str(c.get("type", "hard")).lower(),
-                float(c.get("sigma", 0.5)),
-                str(c.get("method", "gaussian")).lower())
+        nms_type = str(c.get("type", "hard")).lower()
+        sigma = float(c.get("sigma", 0.5))
+        method = str(c.get("method", "gaussian")).lower()
+        if nms_type not in {"hard", "soft"}:
+            raise ValueError(f"未知 NMS 类型: {nms_type}")
+        if method not in {"gaussian", "linear"}:
+            raise ValueError(f"未知 soft-NMS 方法: {method}")
+        if sigma <= 0:
+            raise ValueError(f"soft-NMS sigma 必须大于 0: {sigma}")
+        return nms_type, sigma, method
 
     # ---------- 模式 / 资源 ----------
     def set_train(self) -> None:

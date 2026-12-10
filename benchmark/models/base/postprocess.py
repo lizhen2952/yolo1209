@@ -73,6 +73,8 @@ def soft_nms(boxes: torch.Tensor, scores: torch.Tensor, labels: torch.Tensor,
                 weight = torch.clamp(1.0 - ious, min=0.0)
             else:  # gaussian
                 weight = torch.exp(-(ious ** 2) / max(sigma, 1e-6))
+            weight = torch.where(ious > float(iou_thr), weight,
+                                 torch.ones_like(weight))
             s[rest] = s[rest] * weight
             survives = rest[s[rest] > score_thr]
             order = survives[torch.argsort(s[survives], descending=True)]

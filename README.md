@@ -2,7 +2,7 @@
 
 YOLO 目标检测对比框架，独立于 Ultralytics 训练流程：TXT 为唯一标注真源，自建 Dataset Index，统一训练与 COCO 评测。
 
-对比范围：**YOLOv5 / YOLOv8 / YOLO11 三个版本，每个版本 s 与 l 两档，共 6 个模型**。
+对比范围：**YOLOv5 / YOLOv8 / YOLO11 三个版本，共 7 个模型，包含 s/l 与额外 YOLO11n**。
 本机无 GPU，仅做接入与冒烟；正式训练在云服务器，推理支持 CPU/GPU。
 
 ## 目录
@@ -15,7 +15,7 @@ benchmark/
   evaluation/  COCO 评测（pycocotools 真实 AP + 各类别 AP/AR）
 configs/       classes.json / dataset.yaml / benchmark.yaml
 data/          index（不可变版本）、exports（COCO GT），均不入库
-scripts/       train.py / evaluate.py / audit_dataset.py / verify_index.py
+scripts/       train.py / evaluate.py / download_weights.py / audit_dataset.py / verify_index.py
 third_party/   yolov5 7.0.14（GPL-3.0）与 ultralytics 8.4.231（AGPL-3.0）官方源码
 ```
 
@@ -56,13 +56,14 @@ python scripts/audit_dataset.py
 ## 预训练权重
 
 ```bash
-python scripts/download_weights.py   # 下载 6 个官方权重到 pretrained/，并生成 SHA256SUMS.txt
+python scripts/download_weights.py   # 下载 7 个官方权重到 pretrained/，并生成 SHA256SUMS.txt
 ```
 
 来源：YOLOv5 取 `ultralytics/yolov5` v7.0；YOLOv8/YOLO11 取 `ultralytics/assets` v8.4.0。GitHub 直连不稳时脚本自动走 `gh-proxy.com` 镜像。
 
 - 官方权重 `nc=80`，本项目 `nc=5`：backbone/neck 全量加载，分类头按形状跳过并随机初始化，**必须微调后才能用于检测**
 - 加载会打印并记录匹配比例、跳过层数、SHA256；匹配比例低于 50% 直接失败
+- `pretrained/SHA256SUMS.txt` 是本地受信清单；配置中的 `weights_sha256` 优先。只有哈希校验通过的官方 checkpoint 才允许回退 `weights_only=False`，未登记文件默认拒绝 unsafe pickle
 
 ## 训练
 
@@ -73,12 +74,15 @@ python scripts/train.py --model M1 --epochs 1 --batch 2 --limit 4 \
 
 # 云服务器（自动加载 benchmark.yaml 中的 pretrained 权重，缺失则报错）
 python scripts/train.py --model M6 --epochs 50 --batch 16 --device cuda
+
+# 额外的小模型 YOLO11n
+python scripts/train.py --model M7 --epochs 50 --batch 16 --device cuda
 ```
 
 - 初始化：默认**必须**加载 `weights`，记录 SHA256 与实际匹配参数比例；缺失时拒绝启动。
 - AMP：不传 `--amp` 时继承 YAML 的 `amp: true`，`--no-amp` 强制关闭；仅 CUDA 生效。
 - 验证集：默认完整 val；`--quick-val-limit N` 仅用于冒烟，此时 GT 同步过滤到同一批图像。
-- 梯度累积：epoch 尾部不足一个累积窗口时补一次 step；OOM 降 batch 时同步放大 `grad_accum` 保持有效 batch。
+- 梯度累积：epoch 尾部不足一个累积窗口时补一次 step；OOM 时 batch 减半并同步放大 `grad_accum`，调整会跨 epoch 保持，同时刷新 `env.json`。
 
 产物：`runs/<model>/best.pt`、`metrics.csv`、`env.json`（dataset 版本 / git commit / torch / GPU）、`summary.json`。
 
@@ -95,6 +99,22 @@ python scripts/evaluate.py --model M3 --split val --weights runs/yolov8s/best.pt
 - **性能**：FPS、单图耗时（ms，仅推理不含读图）、参数量（M）、权重体积（MB，fp32）、CUDA 峰值显存（MB）
 - **低可信类别**：`lead_neck` 等实例过少的类别单独标注，不参与模型优劣判断（配置项 `evaluation.low_confidence_classes`）
 
+### NMS 配置
+
+训练验证和独立评测都读取 `configs/benchmark.yaml` 的 `evaluation` 段。`--conf`、`--iou` 未显式传入时使用 `val_conf`、`val_iou`：
+
+```yaml
+evaluation:
+  nms:
+    type: hard          # hard | soft
+    method: gaussian    # gaussian | linear
+    sigma: 0.5
+  val_conf: 0.001
+  val_iou: 0.65
+```
+
+`type: hard` 保持原有 batched NMS 口径；设为 `soft` 后按类别衰减重叠框分数，仅保留高于评分阈值的框。`iou`/`val_iou` 同时作为 soft-NMS 的 IoU 阈值。
+
 训练侧：`amp: true`（仅 CUDA 生效）+ 每模型差异化优化器（YOLOv5 SGD 0.01，YOLOv8/11 AdamW 0.001），避免 s/l 档因 batch 与收敛特性差异导致对比失真。
 
 ## 模型矩阵
@@ -107,14 +127,17 @@ python scripts/evaluate.py --model M3 --split val --weights runs/yolov8s/best.pt
 | M4 | YOLOv8l | l | ✅ | ✅ | ✅ | ✅ |
 | M5 | YOLO11s | s | ✅ | ✅ | ✅ | ✅ |
 | M6 | YOLO11l | l | ✅ | ✅ | ✅ | ✅ |
+| M7 | YOLO11n | n | ✅ | ✅ | ✅ | ✅ |
 
-变体由 `configs/benchmark.yaml` 的 `variant` 决定（`s` / `l`），适配器按 `variant` 加载官方 YAML：
+M7 使用 `custom/yolo11n.yaml`，当前 5 类结构约 2.59M 参数；官方 80 类权重加载到 5 类模型时匹配率约 98.24%。
 
-| 版本 | s | l |
-|---|---|---|
-| YOLOv5 | `yolov5s.yaml` | `yolov5l.yaml` |
-| YOLOv8 | `custom/yolov8s.yaml` | `custom/yolov8l.yaml` |
-| YOLO11 | `custom/yolo11s.yaml` | `custom/yolo11l.yaml` |
+变体由 `configs/benchmark.yaml` 的 `variant` 决定（`n` / `s` / `l`），适配器按 `variant` 加载官方 YAML：
+
+| 版本 | n | s | l |
+|---|---|---|---|
+| YOLOv5 | - | `yolov5s.yaml` | `yolov5l.yaml` |
+| YOLOv8 | - | `custom/yolov8s.yaml` | `custom/yolov8l.yaml` |
+| YOLO11 | `custom/yolo11n.yaml` | `custom/yolo11s.yaml` | `custom/yolo11l.yaml` |
 
 ## 工程说明
 

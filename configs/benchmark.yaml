@@ -5,7 +5,7 @@ amp: true          # 仅 CUDA 生效；CPU 自动禁用
 grad_accum: 1
 device: auto
 
-# 只对比 YOLO 三个版本；每个版本各有 s 与 l 两档，共 6 个模型。
+# 对比 YOLO 三个版本；M1-M6 为 s/l，M7 为额外 YOLO11n。
 models:
   - id: M1
     name: yolov5s
@@ -79,6 +79,18 @@ models:
     source: official_architecture_reference
     weights: pretrained/yolo11l.pt
     weights_sha256: 9ebd0e09d59811db4b1d61e2bc6730649608b1ac47f8dd01e2da6bca7c20023f
+    license: AGPL-3.0
+  - id: M7
+    name: yolo11n
+    family: yolo11
+    variant: n
+    enabled: true
+    optimizer: adamw
+    lr: 0.001
+    weight_decay: 0.0005
+    source: official_architecture_reference
+    weights: pretrained/yolo11n.pt
+    weights_sha256: 0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1
     license: AGPL-3.0
 
 evaluation:

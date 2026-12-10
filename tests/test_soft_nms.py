@@ -12,6 +12,8 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from benchmark.models.base.postprocess import soft_nms  # noqa: E402
+from benchmark.models.yolo11 import YOLO11Backend  # noqa: E402
+from scripts.train import make_backend_config  # noqa: E402
 
 
 class TestSoftNMS(unittest.TestCase):
@@ -50,6 +52,27 @@ class TestSoftNMS(unittest.TestCase):
         b, s, c = self._boxes()
         keep = soft_nms(b, s, c, 0.5, sigma=0.1, score_thr=0.79)
         self.assertNotIn(1, keep.tolist())  # 衰减后低于阈值
+    def test_linear_honors_iou_threshold(self):
+        boxes = torch.tensor([
+            [0.0, 0.0, 100.0, 100.0],
+            [90.0, 0.0, 190.0, 100.0],
+        ])
+        scores = torch.tensor([0.9, 0.8])
+        labels = torch.tensor([0, 0])
+        low_thr = soft_nms(boxes, scores, labels, 0.01, method="linear",
+                           score_thr=0.79)
+        high_thr = soft_nms(boxes, scores, labels, 0.99, method="linear",
+                            score_thr=0.79)
+        self.assertEqual(low_thr.tolist(), [0])
+        self.assertEqual(high_thr.tolist(), [0, 1])
+
+    def test_backend_config_carries_nms_settings(self):
+        bench = {"evaluation": {"nms": {
+            "type": "soft", "method": "linear", "sigma": 0.25,
+        }}}
+        cfg = make_backend_config({"variant": "n"}, bench, 320, None)
+        backend = YOLO11Backend(cfg)
+        self.assertEqual(backend.nms_config(), ("soft", 0.25, "linear"))
 
 
 if __name__ == "__main__":

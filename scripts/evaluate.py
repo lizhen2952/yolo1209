@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from benchmark.data.unified_dataset import UnifiedDetectionDataset  # noqa: E402
 from benchmark.models.registry import get_backend  # noqa: E402
-from scripts.train import resolve_device, resolve_index  # noqa: E402
+from scripts.train import make_backend_config, resolve_device, resolve_index  # noqa: E402
 
 
 def main() -> None:
@@ -32,8 +32,8 @@ def main() -> None:
     ap.add_argument("--split", default="val")
     ap.add_argument("--weights", default=None)
     ap.add_argument("--device", default="auto")
-    ap.add_argument("--conf", type=float, default=0.001)
-    ap.add_argument("--iou", type=float, default=0.65)
+    ap.add_argument("--conf", type=float, default=None)
+    ap.add_argument("--iou", type=float, default=None)
     ap.add_argument("--img-size", type=int, default=None)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--index", default=None)
@@ -43,6 +43,7 @@ def main() -> None:
     bench = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     ds_cfg = yaml.safe_load(Path(args.dataset_config).read_text(encoding="utf-8"))
     classes = json.loads(Path(args.classes).read_text(encoding="utf-8"))
+    ev_cfg = bench.get("evaluation") or {}
     model_cfg = next((m for m in bench["models"]
                       if m["id"].lower() == args.model.lower()
                       or m["name"].lower() == args.model.lower()), None)
@@ -58,26 +59,26 @@ def main() -> None:
     weights_sha256 = None
     if args.weights and Path(args.weights).name == Path(model_cfg["weights"]).name:
         weights_sha256 = model_cfg.get("weights_sha256")
-    backend = get_backend(model_cfg["name"])({
-        "input_size": (img_size, img_size),
-        "variant": model_cfg.get("variant", "s"),
-        "weights_sha256": weights_sha256,
-    })
+    backend = get_backend(model_cfg["name"])(make_backend_config(
+        model_cfg, bench, img_size, weights_sha256))
     backend.build(len(classes["classes"]))
     backend.to(resolve_device(args.device))
     if args.weights:
         backend.load(args.weights, resolve_device(args.device))
 
-    ev_cfg = bench.get("evaluation", {})
+    conf = args.conf if args.conf is not None else float(ev_cfg.get("val_conf", 0.001))
+    iou = args.iou if args.iou is not None else float(ev_cfg.get("val_iou", 0.65))
     metrics = backend.validate(
         ds, gt_json=f"data/exports/coco/{version}/instances_{args.split}.json",
-        conf=args.conf, iou=args.iou,
+        conf=conf, iou=iou,
         low_confidence_classes=ev_cfg.get("low_confidence_classes"))
 
     metrics["index_version"] = version
     metrics["model"] = model_cfg["name"]
     metrics["split"] = args.split
     metrics["weights"] = args.weights
+    metrics["conf"] = conf
+    metrics["iou"] = iou
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
 
     if args.out:

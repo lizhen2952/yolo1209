@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""模型注册表：name/id -> Backend 类。仅 YOLO 三个版本，各支持 s/l 变体。"""
+"""模型注册表：name/id -> Backend 类。包含 s/l 与额外 YOLO11n。"""
 from __future__ import annotations
 
 from typing import Dict, Type
@@ -26,5 +26,6 @@ def get_backend(name: str) -> Type[DetectionBackend]:
 AVAILABLE: Dict[str, bool] = {
     "yolov5s": True, "yolov5l": True,
     "yolov8s": True, "yolov8l": True,
+    "yolo11n": True,
     "yolo11s": True, "yolo11l": True,
 }

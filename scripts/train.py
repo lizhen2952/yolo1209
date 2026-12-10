@@ -40,6 +40,17 @@ def resolve_index(ds_cfg: dict, override: str | None) -> Path:
     return root / version
 
 
+def make_backend_config(model_cfg: dict, bench: dict, img_size: int,
+                        weights_sha256: str | None) -> dict:
+    ev_cfg = bench.get("evaluation") or {}
+    return {
+        "input_size": (img_size, img_size),
+        "variant": model_cfg.get("variant", "s"),
+        "weights_sha256": weights_sha256,
+        "nms": ev_cfg.get("nms"),
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/benchmark.yaml")
@@ -68,6 +79,7 @@ def main() -> None:
     bench = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     ds_cfg = yaml.safe_load(Path(args.dataset_config).read_text(encoding="utf-8"))
     classes = json.loads(Path(args.classes).read_text(encoding="utf-8"))
+    ev_cfg = bench.get("evaluation") or {}
 
     model_cfg = next((m for m in bench["models"]
                       if m["id"].lower() == args.model.lower()
@@ -96,9 +108,8 @@ def main() -> None:
                                      max_items=args.quick_val_limit)
 
     backend_cls = get_backend(model_cfg["name"])
-    backend = backend_cls({"input_size": (img_size, img_size),
-                           "variant": model_cfg.get("variant", "s"),
-                           "weights_sha256": model_cfg.get("weights_sha256")})
+    backend = backend_cls(make_backend_config(
+        model_cfg, bench, img_size, model_cfg.get("weights_sha256")))
     device = resolve_device(args.device)
     backend.build(len(classes["classes"]))
     backend.to(device)
@@ -136,6 +147,8 @@ def main() -> None:
         "output_dir": args.out or f"runs/{model_cfg['name']}",
         "dataset_version": ds_cfg.get("dataset_version", "unknown"),
         "index_version": version,
+        "val_conf": float(ev_cfg.get("val_conf", 0.001)),
+        "val_iou": float(ev_cfg.get("val_iou", 0.65)),
         "val_dataset": val_ds,
         "gt_json": gt_json,
         "weights": str(wpath) if weights else None,

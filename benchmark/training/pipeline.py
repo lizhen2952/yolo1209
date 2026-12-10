@@ -57,6 +57,13 @@ def build_loader(dataset, batch_size: int, num_workers: int, shuffle: bool, seed
     )
 
 
+def reduce_batch_for_oom(batch_size: int, grad_accum: int) -> tuple[int, int]:
+    """减半 batch，同时放大梯度累积以保持有效 batch。"""
+    new_batch = max(1, batch_size // 2)
+    factor = max(1, batch_size // new_batch)
+    return new_batch, max(1, grad_accum * factor)
+
+
 def save_checkpoint(path: str, backend, epoch: int, metrics: Dict,
                     extra: Optional[Dict] = None) -> None:
     p = Path(path)
@@ -167,9 +174,10 @@ def run_training(backend, train_dataset, config: Dict[str, Any]) -> Dict[str, An
     metrics_path = out_dir / "metrics.csv"
     best_score = -1.0
     history = []
+    current_batch_size = batch_size
 
     for epoch in range(epochs):
-        bs = batch_size
+        bs = current_batch_size
         while True:
             loader = build_loader(train_dataset, bs, num_workers, True, seed + epoch)
             try:
@@ -182,6 +190,15 @@ def run_training(backend, train_dataset, config: Dict[str, Any]) -> Dict[str, An
                 prev = bs
                 bs = max(1, bs // 2)
                 grad_accum = max(1, grad_accum * (prev // bs)) if bs else grad_accum
+                current_batch_size = bs
+                env.update({
+                    "batch_size": bs,
+                    "grad_accum": grad_accum,
+                    "effective_batch": bs * grad_accum,
+                })
+                (out_dir / "env.json").write_text(
+                    json.dumps(env, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
                 print(f"[OOM] batch_size {prev}->{bs}，grad_accum -> {grad_accum} "
                       f"(有效 batch 保持 {bs * grad_accum})")
                 if torch.cuda.is_available():
