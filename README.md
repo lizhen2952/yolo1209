@@ -2,7 +2,7 @@
 
 YOLO 目标检测对比框架，独立于 Ultralytics 训练流程：TXT 为唯一标注真源，自建 Dataset Index，统一训练与 COCO 评测。
 
-对比范围：**YOLOv5 / YOLOv8 / YOLO11 / YOLO26 四个版本，共 8 个模型，包含 s/l、YOLO11n 与 YOLO26n**。
+对比范围：**YOLOv5 / YOLOv8 / YOLO11 / YOLO26 四个版本，共 10 个模型，包含 s/l、YOLO11n 与 YOLO26n/s/l**。
 本机无 GPU，仅做接入与冒烟；正式训练在云服务器，推理支持 CPU/GPU。
 
 ## 目录
@@ -56,7 +56,7 @@ python scripts/audit_dataset.py
 ## 预训练权重
 
 ```bash
-python scripts/download_weights.py   # 下载 8 个官方权重到 pretrained/，并生成 SHA256SUMS.txt
+python scripts/download_weights.py   # 下载 10 个官方权重到 pretrained/，并生成 SHA256SUMS.txt
 ```
 
 来源：YOLOv5 取 `ultralytics/yolov5` v7.0；YOLOv8/YOLO11 取 `ultralytics/assets` v8.4.0。GitHub 直连不稳时脚本自动走 `gh-proxy.com` 镜像。
@@ -131,10 +131,12 @@ YOLO26 使用 one-to-one 端到端头，直接输出 `[B, max_det, 6]`，不经�
 | M6 | YOLO11l | l | ✅ | ✅ | ✅ | ✅ |
 | M7 | YOLO11n | n | ✅ | ✅ | ✅ | ✅ |
 | M8 | YOLO26n | n | ✅ | ✅ | ✅ | ✅ |
+| M9 | YOLO26s | s | ✅ | ✅ | ✅ | ✅ |
+| M10 | YOLO26l | l | ✅ | ✅ | ✅ | ✅ |
 
 M7 使用 `custom/yolo11n.yaml`，当前 5 类结构约 2.59M 参数；官方 80 类权重加载到 5 类模型时匹配率约 98.24%。
 
-M8 使用 `custom/yolo26n.yaml`，当前 5 类结构约 2.51M 参数；官方 80 类权重加载到 5 类模型时匹配率约 96.36%，推理采用无 NMS 的 one-to-one 分支。
+M8/M9/M10 使用 `custom/yolo26n.yaml`、`custom/yolo26s.yaml`、`custom/yolo26l.yaml`，当前 5 类结构分别约 2.51M / 9.95M / 26.18M 参数；官方权重匹配率约 96.36% / 99.96% / 99.97%，推理均采用无 NMS 的 one-to-one 分支。
 
 变体由 `configs/benchmark.yaml` 的 `variant` 决定（`n` / `s` / `l`），适配器按 `variant` 加载官方 YAML：
 
@@ -143,7 +145,7 @@ M8 使用 `custom/yolo26n.yaml`，当前 5 类结构约 2.51M 参数；官方 80
 | YOLOv5 | - | `yolov5s.yaml` | `yolov5l.yaml` |
 | YOLOv8 | - | `custom/yolov8s.yaml` | `custom/yolov8l.yaml` |
 | YOLO11 | `custom/yolo11n.yaml` | `custom/yolo11s.yaml` | `custom/yolo11l.yaml` |
-| YOLO26 | `custom/yolo26n.yaml` | - | - |
+| YOLO26 | `custom/yolo26n.yaml` | `custom/yolo26s.yaml` | `custom/yolo26l.yaml` |
 
 ## 工程说明
 

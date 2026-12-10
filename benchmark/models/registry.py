@@ -19,7 +19,7 @@ def get_backend(name: str) -> Type[DetectionBackend]:
     if n.startswith("yolo11") or n in ("m5", "m6", "m7"):
         from benchmark.models.yolo11 import YOLO11Backend
         return YOLO11Backend
-    if n.startswith("yolo26") or n == "m8":
+    if n.startswith("yolo26") or n in ("m8", "m9", "m10"):
         from benchmark.models.yolo26 import YOLO26Backend
         return YOLO26Backend
     raise KeyError(f"未知模型: {name}")
@@ -31,5 +31,5 @@ AVAILABLE: Dict[str, bool] = {
     "yolov8s": True, "yolov8l": True,
     "yolo11n": True,
     "yolo11s": True, "yolo11l": True,
-    "yolo26n": True,
+    "yolo26n": True, "yolo26s": True, "yolo26l": True,
 }

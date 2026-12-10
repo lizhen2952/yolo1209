@@ -5,7 +5,7 @@ amp: true          # 仅 CUDA 生效；CPU 自动禁用
 grad_accum: 1
 device: auto
 
-# 对比 YOLO 四个版本；M1-M6 为 s/l，M7 为 YOLO11n，M8 为 YOLO26n。
+# 对比 YOLO 四个版本；M1-M6 为 s/l，M7 为 YOLO11n，M8-M10 为 YOLO26n/s/l。
 models:
   - id: M1
     name: yolov5s
@@ -103,6 +103,30 @@ models:
     source: official_architecture_reference
     weights: pretrained/yolo26n.pt
     weights_sha256: 9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef
+    license: AGPL-3.0
+  - id: M9
+    name: yolo26s
+    family: yolo26
+    variant: s
+    enabled: true
+    optimizer: adamw
+    lr: 0.001
+    weight_decay: 0.0005
+    source: official_architecture_reference
+    weights: pretrained/yolo26s.pt
+    weights_sha256: 646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b
+    license: AGPL-3.0
+  - id: M10
+    name: yolo26l
+    family: yolo26
+    variant: l
+    enabled: true
+    optimizer: adamw
+    lr: 0.001
+    weight_decay: 0.0005
+    source: official_architecture_reference
+    weights: pretrained/yolo26l.pt
+    weights_sha256: 9fe3c544f2b19bebad7ea41e76d7ad3d88b7c2f10d11d24430c5311f6b32db26
     license: AGPL-3.0
 
 evaluation:

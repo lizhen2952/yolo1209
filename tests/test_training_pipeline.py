@@ -31,6 +31,12 @@ class TestTrainingPipeline(unittest.TestCase):
         self.assertTrue(AVAILABLE["yolo26n"])
         self.assertEqual(get_backend("yolo26n").__name__, "YOLO26Backend")
 
+    def test_yolo26_sl_are_registered(self):
+        self.assertTrue(AVAILABLE["yolo26s"])
+        self.assertTrue(AVAILABLE["yolo26l"])
+        self.assertEqual(get_backend("yolo26s").__name__, "YOLO26Backend")
+        self.assertEqual(get_backend("yolo26l").__name__, "YOLO26Backend")
+
 
 if __name__ == "__main__":
     unittest.main()
