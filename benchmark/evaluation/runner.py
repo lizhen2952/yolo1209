@@ -1,6 +1,9 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""全量数据集评测：COCO AP/AR + 分场景 Recall + 性能（FPS/耗时/显存/参数量/体积）。"""
+"""全量评测：COCO AP/AR + 分场景 Recall/Precision + 性能与模型规模。
+
+计时口径：batch=1、含预处理与 NMS、CUDA 下同步、首图预热不计时。
+"""
 from __future__ import annotations
 
 import json
@@ -11,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 import cv2
 import numpy as np
+import torch
 
 from benchmark.evaluation.coco_evaluator import CocoEvaluator
 
@@ -31,9 +35,26 @@ def _iou_matrix(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.where(union > 0, inter / union, 0.0)
 
 
-def _gt_by_image(gt_json: str) -> Dict[int, Dict[str, np.ndarray]]:
+def _default_gt_path(dataset) -> str:
+    version = getattr(dataset.index_dir, "name", "v003")
+    return f"data/exports/coco/{version}/instances_{dataset.split}.json"
+
+
+def _load_gt(gt_json: str, image_ids: Optional[set] = None):
     with open(gt_json, "r", encoding="utf-8") as f:
         gt = json.load(f)
+    if image_ids is not None:
+        keep = set(int(i) for i in image_ids)
+        gt["images"] = [im for im in gt["images"] if im["id"] in keep]
+        gt["annotations"] = [a for a in gt["annotations"] if a["image_id"] in keep]
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        json.dump(gt, tmp)
+        tmp.close()
+        return tmp.name, gt
+    return gt_json, gt
+
+
+def _gt_map(gt: dict) -> Dict[int, Dict[str, np.ndarray]]:
     out: Dict[int, Dict[str, List[List[float]]]] = {}
     for a in gt["annotations"]:
         x, y, w, h = a["bbox"]
@@ -42,22 +63,28 @@ def _gt_by_image(gt_json: str) -> Dict[int, Dict[str, np.ndarray]]:
     return {k: {c: np.asarray(v, dtype=np.float32) for c, v in d.items()} for k, d in out.items()}
 
 
-def collect_predictions(backend, dataset, conf: float, iou: float,
-                        gt_map: Optional[Dict] = None):
+def collect_predictions(backend, dataset, conf: float, iou: float, gt_map, subset_ids=None):
     dets: List[Dict[str, Any]] = []
     scene_stats: Dict[str, List[int]] = {}
     infer_seconds = 0.0
     n_images = 0
+    use_cuda = backend.device.type == "cuda"
 
     for i in range(len(dataset)):
         sample = dataset[i]
         image = cv2.imread(str(dataset.source_root / sample["image_path"]), cv2.IMREAD_COLOR)
         if image is None:
             continue
+        if use_cuda:
+            torch.cuda.synchronize()
         t0 = time.perf_counter()
         preds = backend.predict(image, confidence=conf, iou=iou)
-        infer_seconds += time.perf_counter() - t0
-        n_images += 1
+        if use_cuda:
+            torch.cuda.synchronize()
+        elapsed = time.perf_counter() - t0
+        if i > 0:  # 首图预热，不计时
+            infer_seconds += elapsed
+            n_images += 1
 
         image_id = int(sample["image_id"])
         for d in preds:
@@ -69,31 +96,30 @@ def collect_predictions(backend, dataset, conf: float, iou: float,
                 "score": float(d["confidence"]),
             })
 
-        if gt_map is not None:
-            scene = sample.get("scene_id", "unknown")
-            tp, fn = scene_stats.setdefault(scene, [0, 0])
-            gts = gt_map.get(image_id, {})
-            for cat, gt_boxes in gts.items():
-                preds_cat = [d["bbox_xyxy"] for d in preds if int(d["class_id"]) + 1 == cat]
-                pbox = np.asarray(preds_cat, dtype=np.float32).reshape(-1, 4)
-                matched = set()
-                for gb in gt_boxes:
-                    if len(pbox) == 0:
-                        fn += 1
-                        continue
-                    ious = _iou_matrix(gb[None, :], pbox)[0]
-                    order = np.argsort(-ious)
-                    hit = False
-                    for idx in order:
-                        if ious[idx] < IOU_MATCH:
-                            break
-                        if int(idx) not in matched:
-                            matched.add(int(idx))
-                            hit = True
-                            break
-                    tp += int(hit)
-                    fn += int(not hit)
-            scene_stats[scene] = [tp, fn]
+        scene = sample.get("scene_id", "unknown")
+        st = scene_stats.setdefault(scene, [0, 0, 0])  # tp, fn, fp
+        for cat, gt_boxes in gt_map.get(image_id, {}).items():
+            pbox = np.asarray([d["bbox_xyxy"] for d in preds
+                               if int(d["class_id"]) + 1 == cat],
+                              dtype=np.float32).reshape(-1, 4)
+            matched = set()
+            for gb in gt_boxes:
+                if len(pbox) == 0:
+                    st[1] += 1
+                    continue
+                ious = _iou_matrix(gb[None, :], pbox)[0]
+                hit = False
+                for idx in np.argsort(-ious):
+                    if ious[idx] < IOU_MATCH:
+                        break
+                    if int(idx) not in matched:
+                        matched.add(int(idx))
+                        hit = True
+                        break
+                st[0] += int(hit)
+                st[1] += int(not hit)
+            st[2] += max(0, len(pbox) - len(matched))
+        scene_stats[scene] = st
 
     return dets, scene_stats, infer_seconds, n_images
 
@@ -101,14 +127,16 @@ def collect_predictions(backend, dataset, conf: float, iou: float,
 def evaluate_dataset(backend, dataset, gt_json: Optional[str] = None,
                      conf: float = 0.001, iou: float = 0.65,
                      low_confidence_classes: Optional[List[int]] = None) -> Dict[str, Any]:
-    if gt_json is None:
-        gt_json = f"data/exports/coco/instances_{dataset.split}.json"
+    gt_json = gt_json or _default_gt_path(dataset)
     if not Path(gt_json).exists():
-        raise FileNotFoundError(f"缺少 COCO GT: {gt_json}（先运行 benchmark.data.coco_exporter）")
+        raise FileNotFoundError(f"缺少 COCO GT: {gt_json}（按索引版本导出）")
 
-    gt_map = _gt_by_image(gt_json)
+    # dataset 被截断（冒烟）时，GT 同步过滤到同一批 image_id，避免漏检污染
+    subset_ids = set(int(x) for x in dataset.ids)
+    eval_gt, gt = _load_gt(gt_json, subset_ids)
+
     dets, scene_stats, infer_seconds, n_images = collect_predictions(
-        backend, dataset, conf, iou, gt_map)
+        backend, dataset, conf, iou, _gt_map(gt), subset_ids)
 
     metrics: Dict[str, Any] = {}
     if dets:
@@ -116,40 +144,43 @@ def evaluate_dataset(backend, dataset, gt_json: Optional[str] = None,
                                          encoding="utf-8") as f:
             json.dump(dets, f)
             det_path = f.name
-        metrics.update(CocoEvaluator().evaluate(gt_json, det_path))
+        metrics.update(CocoEvaluator().evaluate(eval_gt, det_path))
     else:
         metrics.update({"mAP50_95": 0.0, "mAP50": 0.0, "AP75": 0.0,
                         "AP_small": 0.0, "AP_medium": 0.0, "AP_large": 0.0})
 
-    # 分场景 Recall@0.5
-    per_scene = {}
-    for scene, (tp, fn) in scene_stats.items():
-        total = tp + fn
-        per_scene[scene] = float(tp / total) if total else 0.0
+    per_scene, tp_all, fn_all, fp_all = {}, 0, 0, 0
+    for scene, (tp, fn, fp) in scene_stats.items():
+        per_scene[scene] = {
+            "tp": tp, "fn": fn, "fp": fp,
+            "recall": tp / (tp + fn) if (tp + fn) else 0.0,
+            "precision": tp / (tp + fp) if (tp + fp) else 0.0,
+        }
+        tp_all, fn_all, fp_all = tp_all + tp, fn_all + fn, fp_all + fp
 
-    # 性能 / 规模
-    params = sum(p.numel() for p in backend.model.parameters()) if backend.model is not None else 0
-    weight_mb = params * 4 / (1024 ** 2)
-    peak_vram = 0.0
-    if backend.device.type == "cuda":
-        import torch
-        peak_vram = torch.cuda.max_memory_allocated() / (1024 ** 2)
-
+    n_params = sum(p.numel() for p in backend.model.parameters()) if backend.model is not None else 0
     metrics.update({
+        "precision": tp_all / (tp_all + fp_all) if (tp_all + fp_all) else 0.0,
+        "recall": tp_all / (tp_all + fn_all) if (tp_all + fn_all) else 0.0,
+        "per_scene": per_scene,
+        "scene_recall_macro": float(np.mean([v["recall"] for v in per_scene.values()])) if per_scene else 0.0,
         "num_dets": len(dets),
         "fps": float(n_images / infer_seconds) if infer_seconds > 0 else 0.0,
         "latency_ms": float(1000 * infer_seconds / n_images) if n_images else 0.0,
         "num_images": n_images,
-        "params_m": params / 1e6,
-        "weight_mb": weight_mb,
-        "peak_vram_mb": peak_vram,
-        "per_scene_recall": per_scene,
+        "timing_note": "batch=1, 含预处理与 NMS, CUDA synchronized, 首图预热不计时",
+        "params": int(n_params),
+        "params_m": n_params / 1e6,
+        "weight_fp32_mb": n_params * 4 / (1024 ** 2),
+        "peak_vram_mb": (torch.cuda.max_memory_allocated() / (1024 ** 2))
+                        if backend.device.type == "cuda" else 0.0,
+        "device": str(backend.device),
+        "gpu": torch.cuda.get_device_name(0) if backend.device.type == "cuda" else "cpu",
     })
 
     if low_confidence_classes:
-        with open(gt_json, "r", encoding="utf-8") as f:
-            cats = {c["id"]: c["name"] for c in json.load(f)["categories"]}
+        cats = {c["id"]: c["name"] for c in gt["categories"]}
         names = [cats.get(c + 1, str(c)) for c in low_confidence_classes]
         metrics["low_confidence_classes"] = names
-        metrics["low_confidence_note"] = "实例过少，该类 AP 仅作参考，不参与模型优劣判断"
+        metrics["low_confidence_note"] = "实例过少或 train 中无样本，该类 AP 不可解释，不参与排名"
     return metrics

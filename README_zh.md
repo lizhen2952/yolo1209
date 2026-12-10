@@ -16,7 +16,7 @@ benchmark/
 configs/       classes.json / dataset.yaml / benchmark.yaml
 data/          index（不可变版本）、exports（COCO GT），均不入库
 scripts/       train.py / evaluate.py / audit_dataset.py / verify_index.py
-third_party/   yolov5 7.0.14 与 ultralytics 8.4.231 官方源码（AGPL-3.0）
+third_party/   yolov5 7.0.14（GPL-3.0）与 ultralytics 8.4.231（AGPL-3.0）官方源码
 ```
 
 ## 安装
@@ -36,11 +36,15 @@ pip install pandas ipython seaborn thop "setuptools<81"
 TXT 是唯一真源，训练不修改源文件；`__getitem__` 不读 TXT/JSON/SQLite。
 
 ```bash
-# 构建不可变索引（首次 / 数据变化时）
-python -m benchmark.data.build_index --config configs/dataset.yaml --version v002 --hash-images --set-current
+# 1) 生成场景级 Group Split（保证同一 scene 只进一个集合）
+python scripts/make_group_split.py --index data/index/v002 --out configs/splits/group_v003.json
 
-# 导出 COCO GT（仅用于评测/交换）
-python -c "from benchmark.data.coco_exporter import export_gt; [export_gt('data/index/v002', f'data/exports/coco/instances_{s}.json', split=s) for s in ('train','val','test')]"
+# 2) 构建不可变索引（当前索引为 v003，含场景分组与图片 SHA256）
+python -m benchmark.data.build_index --config configs/dataset.yaml --version v003 \
+  --hash-images --split-assignment configs/splits/group_v003.json --set-current
+
+# 3) 导出与索引版本绑定的 COCO GT
+python -c "from benchmark.data.coco_exporter import export_gt; [export_gt('data/index/v003', f'data/exports/coco/v003/instances_{s}.json', split=s) for s in ('train','val','test')]"
 
 # 索引验收：坐标一致性 + 叠框
 python scripts/verify_index.py --samples 1000 --visual 20
@@ -52,12 +56,18 @@ python scripts/audit_dataset.py
 ## 训练
 
 ```bash
-# 本机 CPU 冒烟
-python scripts/train.py --model M1 --epochs 2 --batch 2 --limit 8
+# 本机 CPU 冒烟（无预训练权重时需显式允许随机初始化）
+python scripts/train.py --model M1 --epochs 1 --batch 2 --limit 4 \
+  --quick-val-limit 4 --allow-random-init
 
-# 云服务器
-python scripts/train.py --model M6 --epochs 50 --batch 16 --device cuda --amp
+# 云服务器（自动加载 benchmark.yaml 中的 pretrained 权重，缺失则报错）
+python scripts/train.py --model M6 --epochs 50 --batch 16 --device cuda
 ```
+
+- 初始化：默认**必须**加载 `weights`，记录 SHA256 与实际匹配参数比例；缺失时拒绝启动。
+- AMP：不传 `--amp` 时继承 YAML 的 `amp: true`，`--no-amp` 强制关闭；仅 CUDA 生效。
+- 验证集：默认完整 val；`--quick-val-limit N` 仅用于冒烟，此时 GT 同步过滤到同一批图像。
+- 梯度累积：epoch 尾部不足一个累积窗口时补一次 step；OOM 降 batch 时同步放大 `grad_accum` 保持有效 batch。
 
 产物：`runs/<model>/best.pt`、`metrics.csv`、`env.json`（dataset 版本 / git commit / torch / GPU）、`summary.json`。
 
@@ -104,9 +114,10 @@ python scripts/evaluate.py --model M3 --split val --weights runs/yolov8s/best.pt
 
 ## 已知问题
 
-- **数据划分泄漏（P0）**：11 个场景全部跨 train/val/test，1711 帧受影响（同一视频相邻帧同时进训练与测试）。现有划分未改动；需人工确认后按场景重新划分并重建索引。
-- `lead_neck` 仅 6 个实例，指标不可作模型优劣依据。
-- 第三方源码为 AGPL-3.0，闭源商业交付前需许可审查。
+- **v003 已按场景分组**：`scenes_cross_split=0`、`frames_affected=0`，v002 保留未删。
+- **`lead_neck` 在 train 中 0 样本**（6 个实例全部位于 test 的若干场景），任何模型的该类 AP 都不可解释，已在评测中标记低可信、不参与排名。
+- 场景分布不均衡：D01 单场景占 79%，val/test 全为 D02 小场景，跨场景泛化要求偏严格。
+- 第三方许可不一致：YOLOv5 为 **GPL-3.0**，Ultralytics（YOLOv8/11）为 **AGPL-3.0**，闭源商业交付前需法务审查。
 
 ## 训练结果可追溯
 

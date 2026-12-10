@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+
+import torch
 from typing import Optional
 
 
@@ -46,3 +48,46 @@ def filter_state_dict(model, state: dict):
             skipped.append((k, tuple(v.shape) if hasattr(v, "shape") else None,
                             tuple(target[k].shape) if k in target else None))
     return kept, skipped
+
+
+def extract_state_dict(ckpt):
+    """统一解析 checkpoint schema。
+
+    兼容：
+      1) 本项目 checkpoint：{"model_state_dict": ...}
+      2) 官方预训练：{"model": ...}
+      3) 常见封装：{"state_dict": ...}
+      4) 纯 state_dict
+    """
+    if not isinstance(ckpt, dict):
+        return ckpt
+    for key in ("model_state_dict", "model", "state_dict", "ema"):
+        v = ckpt.get(key)
+        if isinstance(v, dict) and v and all(hasattr(t, "shape") for t in v.values()):
+            return v
+    return ckpt
+
+
+def load_report(model, kept: dict) -> dict:
+    """计算成功加载参数比例（按参数量，而非键数）。"""
+    target = model.state_dict()
+    total = sum(t.numel() for t in target.values())
+    matched = sum(target[k].numel() for k in kept if k in target)
+    return {
+        "matched_params": int(matched),
+        "total_params": int(total),
+        "matched_ratio": round(matched / total, 4) if total else 0.0,
+    }
+
+
+def load_checkpoint(path: str):
+    """加载 checkpoint：优先 weights_only=True，含元数据时回退。
+
+    PyTorch 2.6+ 默认 weights_only=True，本项目 checkpoint 内嵌 env/metrics，
+    会触发 UnpicklingError；仅对本地可信文件回退到 weights_only=False。
+    """
+    try:
+        return torch.load(path, map_location="cpu", weights_only=True)
+    except Exception:
+        print(f"[warn] {path} 含非张量元数据，回退 weights_only=False（仅限可信文件）")
+        return torch.load(path, map_location="cpu", weights_only=False)

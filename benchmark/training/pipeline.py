@@ -92,6 +92,11 @@ def train_one_epoch(backend, loader, optimizer, device, grad_accum: int = 1,
         n += 1
         if log_every and (i + 1) % log_every == 0:
             print(f"  epoch {epoch} iter {i + 1}/{len(loader)} total={float(loss.detach()):.4f}")
+    # 尾部：epoch 内不足一个累积窗口时补一次 step，避免梯度被下轮清空
+    if len(loader) % grad_accum != 0:
+        scaler.step(optimizer)
+        scaler.update()
+        optimizer.zero_grad(set_to_none=True)
     return {k: v / max(n, 1) for k, v in totals.items()}
 
 
@@ -137,6 +142,25 @@ def run_training(backend, train_dataset, config: Dict[str, Any]) -> Dict[str, An
     scheduler = build_scheduler(optimizer, epochs, int(config.get("warmup_epochs", 1)))
 
     env = _env_info(str(config.get("dataset_version", "unknown")), backend)
+    env.update({
+        "amp_requested": amp,
+        "amp_effective": bool(amp and device.type == "cuda"),
+        "optimizer": opt_name,
+        "lr": lr,
+        "weight_decay": weight_decay,
+        "epochs": epochs,
+        "batch_size": batch_size,
+        "grad_accum": grad_accum,
+        "effective_batch": batch_size * grad_accum,
+        "num_workers": num_workers,
+        "input_size": list(backend.input_size),
+        "train_samples": len(train_dataset),
+        "val_samples": len(val_dataset) if val_dataset is not None else 0,
+        "gt_json": gt_json,
+        "weights": config.get("weights"),
+        "weights_load": config.get("weights_load"),
+        "config_snapshot": config.get("_snapshot", {}),
+    })
     (out_dir / "env.json").write_text(json.dumps(env, ensure_ascii=False, indent=2),
                                       encoding="utf-8")
 
@@ -155,8 +179,11 @@ def run_training(backend, train_dataset, config: Dict[str, Any]) -> Dict[str, An
             except RuntimeError as exc:
                 if "out of memory" not in str(exc).lower() or bs <= 1:
                     raise
+                prev = bs
                 bs = max(1, bs // 2)
-                print(f"[OOM] batch_size 降为 {bs} 重试 epoch {epoch}")
+                grad_accum = max(1, grad_accum * (prev // bs)) if bs else grad_accum
+                print(f"[OOM] batch_size {prev}->{bs}，grad_accum -> {grad_accum} "
+                      f"(有效 batch 保持 {bs * grad_accum})")
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
 

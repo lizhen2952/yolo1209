@@ -25,7 +25,9 @@ from yolov5.models.yolo import Model  # noqa: E402
 from yolov5.utils.loss import ComputeLoss  # noqa: E402
 
 from benchmark.models.base.detector import DetectionBackend  # noqa: E402
-from benchmark.models.base.weights import filter_state_dict, verify_weights  # noqa: E402
+from benchmark.models.base.weights import (  # noqa: E402
+    extract_state_dict, filter_state_dict, load_checkpoint, load_report, verify_weights,
+)
 
 
 class YOLOv5Backend(DetectionBackend):
@@ -66,17 +68,24 @@ class YOLOv5Backend(DetectionBackend):
             raise RuntimeError("必须先 build()")
         self.weights_sha256 = verify_weights(
             weights_path, self.config.get("weights_sha256"))
-        ckpt = torch.load(weights_path, map_location="cpu")
-        state = ckpt.get("model", ckpt) if isinstance(ckpt, dict) else ckpt
+        ckpt = load_checkpoint(weights_path)
+        state = extract_state_dict(ckpt)  # 兼容 model_state_dict / model / state_dict
         kept, skipped = filter_state_dict(self.model, state)  # 跳过分类头等形状不符层
         missing, unexpected = self.model.load_state_dict(kept, strict=False)
         if len(unexpected) or len(missing) > 5:
             raise RuntimeError(f"权重结构不匹配 missing={len(missing)} unexpected={len(unexpected)}")
+        rep = load_report(self.model, kept)
+        if rep["matched_ratio"] < 0.5:
+            raise RuntimeError(f"权重匹配比例过低 {rep['matched_ratio']}，检查权重与模型是否对应")
         self.device = torch.device(device)
         self.model.to(self.device)
+        self.load_stats = {**rep, "skipped_by_shape": len(skipped),
+                           "missing": len(missing), "unexpected": len(unexpected),
+                           "sha256": self.weights_sha256}
         print(f"[{self.name}] 权重加载 sha256={self.weights_sha256[:12]}… "
-              f"missing={len(missing)} unexpected={len(unexpected)} "
-              f"skipped_by_shape={len(skipped)}")
+              f"matched={rep['matched_ratio']:.2%} skipped={len(skipped)} "
+              f"missing={len(missing)} unexpected={len(unexpected)}")
+        return self.load_stats
 
     def _prepare_targets(self, targets: List[Dict], img_h: int, img_w: int) -> torch.Tensor:
         """统一 xyxy 像素框 -> 官方 targets [batch_i, cls, cx, cy, w, h]（归一化）。"""

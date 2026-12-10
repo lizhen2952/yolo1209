@@ -73,7 +73,8 @@ def load_config(path: Path) -> dict:
 
 
 def build(config: dict, version: str, index_root: Path, hash_images: bool = False,
-          set_current: bool = False) -> Path:
+          set_current: bool = False, split_assignment: str | None = None,
+          allow_invalid: bool = False) -> Path:
     out_dir = index_root / version
     if out_dir.exists():
         raise FileExistsError(
@@ -87,6 +88,12 @@ def build(config: dict, version: str, index_root: Path, hash_images: bool = Fals
     valid_cls = {c["id"] for c in classes["classes"]}
     clip = bool(config.get("coordinate", {}).get("clip_to_image", False))
     scene_pattern = config.get("scene", {}).get("frame_pattern", "")
+
+    # 场景级 Group Split：按 scene 覆盖目录 split，保证同一 scene 只属于一个集合
+    scene_split: dict[str, str] = {}
+    if split_assignment:
+        sa = json.loads(Path(split_assignment).read_text(encoding="utf-8"))
+        scene_split = sa.get("assignment", sa)
 
     records: List[dict] = []
     boxes: List[List[float]] = []
@@ -122,6 +129,7 @@ def build(config: dict, version: str, index_root: Path, hash_images: bool = Fals
             for iss in parse_issues:
                 issues.append(ParseIssue(iss.severity, f"{split}/{lpath.name}: {iss.message}", iss.line_no))
             image_id = len(records)
+            scene = parse_scene_id(stem)
             seen_classes = set()
             for b in parsed:
                 x1, y1, x2, y2 = to_xyxy_pixels(b, width, height, clip=clip)
@@ -132,15 +140,16 @@ def build(config: dict, version: str, index_root: Path, hash_images: bool = Fals
             for cid in seen_classes:
                 class_image_count[cid] += 1
             offsets.append(len(boxes))
-            split_count[split] += 1
+            split_count[(scene_split.get(scene, split) if scene_split else split)] += 1
             records.append({
                 "image_id": image_id,
                 "path": str(ipath.relative_to(source_root)).replace("\\", "/"),
                 "label_path": str(lpath.relative_to(source_root)).replace("\\", "/"),
-                "split": split,
+                "split": scene_split.get(scene, split) if scene_split else split,
+                "source_split": split,
                 "width": width,
                 "height": height,
-                "scene_id": parse_scene_id(stem),
+                "scene_id": scene,
                 "num_boxes": len(parsed),
                 "label_sha256": sha256_file(lpath),
                 "image_sha256": sha256_file(ipath) if hash_images else "",
@@ -213,8 +222,14 @@ def build(config: dict, version: str, index_root: Path, hash_images: bool = Fals
     (out_dir / "validation_report.json").write_text(
         json.dumps(validation, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    if validation["errors"] > 0 and set_current and not allow_invalid:
+        raise SystemExit(
+            f"索引存在 {validation['errors']} 个 ERROR，拒绝设为 current。"
+            f"先修复标注，或显式加 --allow-invalid。输出目录保留: {out_dir}"
+        )
+
     current = index_root / "current.json"
-    if set_current or not current.exists():
+    if set_current or (not current.exists() and validation["errors"] == 0):
         current.write_text(json.dumps({"current": version}, indent=2), encoding="utf-8")
 
     print(f"索引 {version} 构建完成: images={len(records)} boxes={len(labels)} "
@@ -229,9 +244,14 @@ def main() -> None:
     ap.add_argument("--version", default="v001")
     ap.add_argument("--hash-images", action="store_true", help="计算图片 SHA256（1.1GB，较慢）")
     ap.add_argument("--set-current", action="store_true", help="构建后把 current.json 指向本版本")
+    ap.add_argument("--split-assignment", default=None,
+                    help="场景级 Group Split 分配 JSON（make_group_split.py 产出）")
+    ap.add_argument("--allow-invalid", action="store_true",
+                    help="存在 ERROR 时仍允许设为 current（默认禁止）")
     args = ap.parse_args()
     cfg = load_config(Path(args.config))
-    build(cfg, args.version, Path(cfg["index"]["root"]), args.hash_images, args.set_current)
+    build(cfg, args.version, Path(cfg["index"]["root"]), args.hash_images,
+          args.set_current, args.split_assignment, args.allow_invalid)
 
 
 if __name__ == "__main__":
