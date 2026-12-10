@@ -83,19 +83,45 @@ def load_report(model, kept: dict) -> dict:
     }
 
 
-def load_checkpoint(path: str, allow_unsafe: bool = False):
-    """加载 checkpoint：默认只接受安全张量格式。
+def pinned_sha(path: str) -> Optional[str]:
+    """从权重同目录的 SHA256SUMS.txt 读取该文件的固定哈希。"""
+    sums = Path(path).parent / "SHA256SUMS.txt"
+    if not sums.exists():
+        return None
+    name = Path(path).name
+    for line in sums.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == name:
+            return parts[0]
+    return None
+
+
+def load_checkpoint(path: str, expected_sha256: Optional[str] = None,
+                    known_sha256: Optional[str] = None,
+                    allow_unsafe: bool = False):
+    """加载 checkpoint：优先安全张量格式，仅在哈希受信时允许 pickle。
 
     官方 YOLOv5 等 checkpoint 需要 weights_only=False 才能恢复 nn.Module。
-    只有调用方已用固定 SHA256 验证文件身份时，才允许显式设置
-    allow_unsafe=True，避免对任意下载文件执行 pickle。
+    信任来源（按优先级）：
+      1) 调用方显式传入 expected_sha256（配置项 weights_sha256）
+      2) 同目录 SHA256SUMS.txt 中记录的哈希
+    只有校验通过（或显式 allow_unsafe）才回退 weights_only=False，
+    避免对任意下载文件执行 pickle。
     """
+    digest = known_sha256 or sha256_file(path)
+    pinned = expected_sha256 or pinned_sha(path)
+    if pinned:
+        if digest.lower() != pinned.lower():
+            raise ValueError(f"权重 SHA256 不匹配: 实际={digest} 期望={pinned}")
+        allow_unsafe = True
+
     try:
         return torch.load(path, map_location="cpu", weights_only=True)
     except Exception as exc:
         if not allow_unsafe:
             raise RuntimeError(
-                f"{path} requires unsafe pickle loading; verify a pinned SHA256 first"
+                f"{path} 需要 unsafe pickle 加载；请在同目录 SHA256SUMS.txt 中登记该文件哈希，"
+                f"或在 benchmark.yaml 配置 weights_sha256"
             ) from exc
-        print(f"[warn] {path} 含非张量元数据，回退 weights_only=False（仅限可信文件）")
+        print(f"[warn] {path} 含非张量元数据，SHA256 已受信，回退 weights_only=False")
         return torch.load(path, map_location="cpu", weights_only=False)
