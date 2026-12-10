@@ -60,6 +60,7 @@ class UnifiedDetectionDataset(torch.utils.data.Dataset):
         labels = np.asarray(self.labels[start:end], dtype=np.int64).copy()
         original_size = (int(rec["height"]), int(rec["width"]))
 
+        scale, pad_x, pad_y = 1.0, 0.0, 0.0
         if self.transform:
             image, boxes, scale, pad_x, pad_y = letterbox(image, boxes, self.input_size)
 

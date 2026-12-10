@@ -13,7 +13,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from benchmark.models.base.weights import extract_state_dict  # noqa: E402
+from benchmark.models.base.weights import extract_state_dict, load_checkpoint  # noqa: E402
 from benchmark.models.yolov5 import YOLOv5Backend  # noqa: E402
 from benchmark.training.pipeline import save_checkpoint  # noqa: E402
 
@@ -29,6 +29,14 @@ class TestCheckpointRoundTrip(unittest.TestCase):
         self.assertIn("a", extract_state_dict(sd))
         sd2 = {"model": {"b": torch.zeros(1)}}
         self.assertIn("b", extract_state_dict(sd2))
+
+    def test_unsafe_checkpoint_requires_explicit_trust(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "metadata.pt")
+            torch.save({"metadata": object()}, path)
+            with self.assertRaises(RuntimeError):
+                load_checkpoint(path)
+            self.assertIn("metadata", load_checkpoint(path, allow_unsafe=True))
 
     def test_save_then_load(self):
         with tempfile.TemporaryDirectory() as tmp:

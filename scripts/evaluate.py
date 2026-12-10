@@ -55,8 +55,14 @@ def main() -> None:
     ds = UnifiedDetectionDataset(str(index_dir), args.split, ds_cfg["source_root"],
                                  input_size=(img_size, img_size), max_items=args.limit)
 
-    backend = get_backend(model_cfg["name"])({"input_size": (img_size, img_size),
-                                              "variant": model_cfg.get("variant", "s")})
+    weights_sha256 = None
+    if args.weights and Path(args.weights).name == Path(model_cfg["weights"]).name:
+        weights_sha256 = model_cfg.get("weights_sha256")
+    backend = get_backend(model_cfg["name"])({
+        "input_size": (img_size, img_size),
+        "variant": model_cfg.get("variant", "s"),
+        "weights_sha256": weights_sha256,
+    })
     backend.build(len(classes["classes"]))
     backend.to(resolve_device(args.device))
     if args.weights:

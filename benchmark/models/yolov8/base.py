@@ -73,7 +73,8 @@ class YOLOv8FamilyBackend(DetectionBackend):
             raise RuntimeError("必须先 build()")
         self.weights_sha256 = verify_weights(
             weights_path, self.config.get("weights_sha256"))
-        ckpt = load_checkpoint(weights_path)
+        allow_unsafe = bool(self.config.get("weights_sha256"))
+        ckpt = load_checkpoint(weights_path, allow_unsafe=allow_unsafe)
         state = extract_state_dict(ckpt)  # 兼容 model_state_dict / model / state_dict
         kept, skipped = filter_state_dict(self.model, state)  # 跳过分类头等形状不符层
         missing, unexpected = self.model.load_state_dict(kept, strict=False)

@@ -17,6 +17,7 @@ models:
     weight_decay: 0.0005
     source: official_ultralytics_yolov5_repo
     weights: pretrained/yolov5s.pt
+    weights_sha256: 8b3b748c1e592ddd8868022e8732fde20025197328490623cc16c6f24d0782ee
     license: AGPL-3.0
     note: 独立实现网络与训练逻辑，不调用 Ultralytics Python 包或 Trainer；保留原结构/损失/分配策略。
   - id: M2
@@ -29,6 +30,7 @@ models:
     weight_decay: 0.0005
     source: official_ultralytics_yolov5_repo
     weights: pretrained/yolov5l.pt
+    weights_sha256: 2f603b7354c25454d1270663a14d8ddc1eea98e5eebc1d84ce0c6e3150fa155f
     license: AGPL-3.0
   - id: M3
     name: yolov8s
@@ -40,6 +42,7 @@ models:
     weight_decay: 0.0005
     source: official_architecture_reference
     weights: pretrained/yolov8s.pt
+    weights_sha256: 1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a
     license: AGPL-3.0
   - id: M4
     name: yolov8l
@@ -51,6 +54,7 @@ models:
     weight_decay: 0.0005
     source: official_architecture_reference
     weights: pretrained/yolov8l.pt
+    weights_sha256: 64c9115303f6a25575f82200d1b22ec409fa6bd7d08d0313884fc20d919478cd
     license: AGPL-3.0
   - id: M5
     name: yolo11s
@@ -62,6 +66,7 @@ models:
     weight_decay: 0.0005
     source: official_architecture_reference
     weights: pretrained/yolo11s.pt
+    weights_sha256: 85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5
     license: AGPL-3.0
   - id: M6
     name: yolo11l
@@ -73,6 +78,7 @@ models:
     weight_decay: 0.0005
     source: official_architecture_reference
     weights: pretrained/yolo11l.pt
+    weights_sha256: 9ebd0e09d59811db4b1d61e2bc6730649608b1ac47f8dd01e2da6bca7c20023f
     license: AGPL-3.0
 
 evaluation:

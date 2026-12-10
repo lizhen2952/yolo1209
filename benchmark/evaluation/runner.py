@@ -40,17 +40,16 @@ def _default_gt_path(dataset) -> str:
     return f"data/exports/coco/{version}/instances_{dataset.split}.json"
 
 
-def _load_gt(gt_json: str, image_ids: Optional[set] = None):
+def _load_gt(gt_json: str, image_ids: Optional[set], temp_dir: str):
     with open(gt_json, "r", encoding="utf-8") as f:
         gt = json.load(f)
     if image_ids is not None:
         keep = set(int(i) for i in image_ids)
         gt["images"] = [im for im in gt["images"] if im["id"] in keep]
         gt["annotations"] = [a for a in gt["annotations"] if a["image_id"] in keep]
-        tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
-        json.dump(gt, tmp)
-        tmp.close()
-        return tmp.name, gt
+        tmp = Path(temp_dir) / "instances_filtered.json"
+        tmp.write_text(json.dumps(gt), encoding="utf-8")
+        return str(tmp), gt
     return gt_json, gt
 
 
@@ -63,7 +62,7 @@ def _gt_map(gt: dict) -> Dict[int, Dict[str, np.ndarray]]:
     return {k: {c: np.asarray(v, dtype=np.float32) for c, v in d.items()} for k, d in out.items()}
 
 
-def collect_predictions(backend, dataset, conf: float, iou: float, gt_map, subset_ids=None):
+def collect_predictions(backend, dataset, conf: float, iou: float, gt_map):
     dets: List[Dict[str, Any]] = []
     scene_stats: Dict[str, List[int]] = {}
     infer_seconds = 0.0
@@ -98,9 +97,16 @@ def collect_predictions(backend, dataset, conf: float, iou: float, gt_map, subse
 
         scene = sample.get("scene_id", "unknown")
         st = scene_stats.setdefault(scene, [0, 0, 0])  # tp, fn, fp
-        for cat, gt_boxes in gt_map.get(image_id, {}).items():
-            pbox = np.asarray([d["bbox_xyxy"] for d in preds
-                               if int(d["class_id"]) + 1 == cat],
+        gt_by_class = gt_map.get(image_id, {})
+        preds_by_class: Dict[int, List[Dict[str, Any]]] = {}
+        for pred in sorted(preds, key=lambda d: d["confidence"], reverse=True):
+            cat = int(pred["class_id"]) + 1
+            preds_by_class.setdefault(cat, []).append(pred)
+
+        for cat in set(gt_by_class) | set(preds_by_class):
+            gt_boxes = gt_by_class.get(cat, np.zeros((0, 4), dtype=np.float32))
+            class_preds = preds_by_class.get(cat, [])
+            pbox = np.asarray([d["bbox_xyxy"] for d in class_preds],
                               dtype=np.float32).reshape(-1, 4)
             matched = set()
             for gb in gt_boxes:
@@ -118,7 +124,7 @@ def collect_predictions(backend, dataset, conf: float, iou: float, gt_map, subse
                         break
                 st[0] += int(hit)
                 st[1] += int(not hit)
-            st[2] += max(0, len(pbox) - len(matched))
+            st[2] += max(0, len(class_preds) - len(matched))
         scene_stats[scene] = st
 
     return dets, scene_stats, infer_seconds, n_images
@@ -133,21 +139,20 @@ def evaluate_dataset(backend, dataset, gt_json: Optional[str] = None,
 
     # dataset 被截断（冒烟）时，GT 同步过滤到同一批 image_id，避免漏检污染
     subset_ids = set(int(x) for x in dataset.ids)
-    eval_gt, gt = _load_gt(gt_json, subset_ids)
+    with tempfile.TemporaryDirectory(prefix="yolo-eval-") as temp_dir:
+        eval_gt, gt = _load_gt(gt_json, subset_ids, temp_dir)
 
-    dets, scene_stats, infer_seconds, n_images = collect_predictions(
-        backend, dataset, conf, iou, _gt_map(gt), subset_ids)
+        dets, scene_stats, infer_seconds, n_images = collect_predictions(
+            backend, dataset, conf, iou, _gt_map(gt))
 
-    metrics: Dict[str, Any] = {}
-    if dets:
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False,
-                                         encoding="utf-8") as f:
-            json.dump(dets, f)
-            det_path = f.name
-        metrics.update(CocoEvaluator().evaluate(eval_gt, det_path))
-    else:
-        metrics.update({"mAP50_95": 0.0, "mAP50": 0.0, "AP75": 0.0,
-                        "AP_small": 0.0, "AP_medium": 0.0, "AP_large": 0.0})
+        metrics: Dict[str, Any] = {}
+        if dets:
+            det_path = str(Path(temp_dir) / "predictions.json")
+            Path(det_path).write_text(json.dumps(dets), encoding="utf-8")
+            metrics.update(CocoEvaluator().evaluate(eval_gt, det_path))
+        else:
+            metrics.update({"mAP50_95": 0.0, "mAP50": 0.0, "AP75": 0.0,
+                            "AP_small": 0.0, "AP_medium": 0.0, "AP_large": 0.0})
 
     per_scene, tp_all, fn_all, fp_all = {}, 0, 0, 0
     for scene, (tp, fn, fp) in scene_stats.items():

@@ -43,6 +43,15 @@ class TestDataset(unittest.TestCase):
         self.assertEqual(tuple(batch["images"].shape), (2, 3, 640, 640))
         self.assertEqual(len(batch["targets"]), 2)
 
+    def test_transform_false_returns_identity_geometry(self):
+        ds = UnifiedDetectionDataset(str(INDEX), "val", str(SOURCE),
+                                     input_size=(640, 640), transform=False,
+                                     max_items=1)
+        sample = ds[0]
+        self.assertEqual(sample["scale"], 1.0)
+        self.assertEqual(sample["pad_x"], 0.0)
+        self.assertEqual(sample["pad_y"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

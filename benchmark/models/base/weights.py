@@ -83,14 +83,19 @@ def load_report(model, kept: dict) -> dict:
     }
 
 
-def load_checkpoint(path: str):
-    """加载 checkpoint：优先 weights_only=True，含元数据时回退。
+def load_checkpoint(path: str, allow_unsafe: bool = False):
+    """加载 checkpoint：默认只接受安全张量格式。
 
-    PyTorch 2.6+ 默认 weights_only=True，本项目 checkpoint 内嵌 env/metrics，
-    会触发 UnpicklingError；仅对本地可信文件回退到 weights_only=False。
+    官方 YOLOv5 等 checkpoint 需要 weights_only=False 才能恢复 nn.Module。
+    只有调用方已用固定 SHA256 验证文件身份时，才允许显式设置
+    allow_unsafe=True，避免对任意下载文件执行 pickle。
     """
     try:
         return torch.load(path, map_location="cpu", weights_only=True)
-    except Exception:
+    except Exception as exc:
+        if not allow_unsafe:
+            raise RuntimeError(
+                f"{path} requires unsafe pickle loading; verify a pinned SHA256 first"
+            ) from exc
         print(f"[warn] {path} 含非张量元数据，回退 weights_only=False（仅限可信文件）")
         return torch.load(path, map_location="cpu", weights_only=False)

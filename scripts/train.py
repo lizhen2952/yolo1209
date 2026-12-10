@@ -97,7 +97,8 @@ def main() -> None:
 
     backend_cls = get_backend(model_cfg["name"])
     backend = backend_cls({"input_size": (img_size, img_size),
-                           "variant": model_cfg.get("variant", "s")})
+                           "variant": model_cfg.get("variant", "s"),
+                           "weights_sha256": model_cfg.get("weights_sha256")})
     device = resolve_device(args.device)
     backend.build(len(classes["classes"]))
     backend.to(device)
