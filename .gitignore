@@ -13,7 +13,8 @@ output/
 *.onnx
 
 # 第三方包中随 wheel 附带的示例图片/资产
-third_party/**/data/images/
+third_party/**/data/
+third_party/**/data/**images/
 third_party/**/assets/
 third_party/**/*.jpg
 third_party/**/*.png
