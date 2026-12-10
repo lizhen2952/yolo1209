@@ -35,6 +35,8 @@ class YOLO11Backend(DetectionBackend):
     def build(self, num_classes: int, pretrained: Optional[str] = None) -> None:
         cfg = self.config.get("model_yaml", str(TP / "ultralytics/cfg/models/custom/yolo11m.yaml"))
         self.model = DetectionModel(cfg, nc=num_classes, verbose=False)
+        self.num_classes = num_classes
+        self.strides = [int(s) for s in self.model.model[-1].stride.tolist()]
         # 高层 Trainer 会给 model.args 注入超参；这里显式提供，避免依赖 Trainer
         from ultralytics.utils import DEFAULT_CFG_DICT
         from types import SimpleNamespace
@@ -78,13 +80,22 @@ class YOLO11Backend(DetectionBackend):
         preds = self.model(images)
         loss, parts = self.criterion(preds, official_batch)
         scalar = loss.sum() if loss.ndim > 0 else loss
-        scalar.backward()
-        return {"total": scalar.detach(), "box": float(parts["box_loss"].sum()),
+        return {"total": scalar, "box": float(parts["box_loss"].sum()),
                 "cls": float(parts["cls_loss"].sum()), "dfl": float(parts["dfl_loss"].sum())}
 
     @torch.no_grad()
-    def predict(self, image: Any, confidence: float, iou: float) -> List[Dict[str, Any]]:
-        raise NotImplementedError("M3 推理解码/NMS 待接入")
+    def predict(self, image: Any, confidence: float = 0.25,
+                iou: float = 0.45) -> List[Dict[str, Any]]:
+        from benchmark.models.base.postprocess import decode_yolov8, prepare_input
+        self.set_eval()
+        h, w = image.shape[:2]
+        tensor, scale, pad_x, pad_y = prepare_input(image, self.input_size)
+        tensor = tensor.to(self.device)
+        out = self.model(tensor)
+        pred = out[0] if isinstance(out, (tuple, list)) else out
+        return decode_yolov8(pred, self.strides, self.num_classes, confidence, iou,
+                             self.input_size, scale, pad_x, pad_y, w, h)
 
-    def validate(self, dataset: Any) -> Dict[str, float]:
-        raise NotImplementedError("M3 评测待接入 COCOEvaluator")
+    def validate(self, dataset, gt_json: Optional[str] = None,
+                 conf: float = 0.001, iou: float = 0.65) -> Dict[str, float]:
+        return super().validate(dataset, gt_json=gt_json, conf=conf, iou=iou)

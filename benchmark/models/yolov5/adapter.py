@@ -38,6 +38,7 @@ class YOLOv5Backend(DetectionBackend):
     def build(self, num_classes: int, pretrained: Optional[str] = None) -> None:
         cfg = self.config.get("model_yaml", str(TP / "yolov5" / "models" / "yolov5m.yaml"))
         self.model = Model(cfg, nc=num_classes)
+        self.num_classes = num_classes
         # 官方 ComputeLoss 依赖 model.hyp；用官方默认 hyp 文件
         hyp_path = self.config.get("hyp", str(TP / "yolov5" / "data" / "hyps" / "hyp.scratch-low.yaml"))
         import yaml
@@ -66,14 +67,13 @@ class YOLOv5Backend(DetectionBackend):
         center xy 与 wh；build_targets 内部 gain[2:6] 按 feature size 缩放。
         """
         rows = []
-        for t in targets:
-            iid = t["image_id"]
+        for local_i, t in enumerate(targets):
             boxes = t["boxes"].numpy()
             labels = t["labels"].numpy()
             for (x1, y1, x2, y2), cls in zip(boxes, labels):
                 cx, cy = (x1 + x2) / (2 * img_w), (y1 + y2) / (2 * img_h)
                 w, h = (x2 - x1) / img_w, (y2 - y1) / img_h
-                rows.append([iid, int(cls), cx, cy, w, h])
+                rows.append([local_i, int(cls), cx, cy, w, h])
         if not rows:
             return torch.zeros((0, 6), device=self.device)
         return torch.tensor(rows, dtype=torch.float32, device=self.device)
@@ -84,17 +84,27 @@ class YOLOv5Backend(DetectionBackend):
         tgts = self._prepare_targets(batch["targets"], h, w)
         preds = self.model(images)
         total, parts = self.criterion(preds, tgts)  # 官方返回 (loss*bs, [box,obj,cls])
-        total.backward()
         return {
-            "total": total.detach(),
+            "total": total,
             "box": float(parts[0]),
             "obj": float(parts[1]),
             "cls": float(parts[2]),
         }
 
     @torch.no_grad()
-    def predict(self, image: Any, confidence: float, iou: float) -> List[Dict[str, Any]]:
-        raise NotImplementedError("M1 推理解码与 NMS 待接入；当前阶段只验证训练链路")
+    def predict(self, image: Any, confidence: float = 0.25,
+                iou: float = 0.45) -> List[Dict[str, Any]]:
+        from benchmark.models.base.postprocess import (
+            decode_yolov5, prepare_input,
+        )
+        self.set_eval()
+        h, w = image.shape[:2]
+        tensor, scale, pad_x, pad_y = prepare_input(image, self.input_size)
+        tensor = tensor.to(self.device)
+        pred = self.model(tensor)[0]
+        return decode_yolov5(pred, self.num_classes, confidence, iou,
+                             scale, pad_x, pad_y, w, h)
 
-    def validate(self, dataset: Any) -> Dict[str, float]:
-        raise NotImplementedError("M1 评测待接入 COCOEvaluator")
+    def validate(self, dataset, gt_json: Optional[str] = None,
+                 conf: float = 0.001, iou: float = 0.65) -> Dict[str, float]:
+        return super().validate(dataset, gt_json=gt_json, conf=conf, iou=iou)

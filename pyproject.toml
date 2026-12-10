@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "universal-detection-benchmark"
+version = "0.2.0"
+description = "Self-built object detection benchmark: TXT source of truth, dataset index, six native model backends, COCO evaluation"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "opencv-python",
+  "pyyaml",
+  "pycocotools",
+]
+
+[project.optional-dependencies]
+yolov5 = ["pandas", "ipython", "seaborn", "thop", "setuptools<81"]
+rtmdet = ["mmengine", "mmcv>=2.1.0"]
+rtdetrv2 = ["tensorboard", "faster-coco-eval"]
+rfdetr = ["pydantic>=2", "pyDeprecate>=0.12,<0.17", "timm", "supervision"]
+
+[tool.setuptools]
+packages = ["benchmark"]

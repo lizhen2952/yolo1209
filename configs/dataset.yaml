@@ -1,4 +1,4 @@
-dataset_version: dataset_v001
+dataset_version: dataset_v002
 source_root: D:/data/merged_dataset_split
 images:
   train: train/img
@@ -15,7 +15,7 @@ scene:
   fallback: filename_without_suffix
 index:
   root: data/index
-  version: v001
+  version: v002
   overwrite_existing: false
 coordinate:
   source_format: yolo_normalized_cxcywh

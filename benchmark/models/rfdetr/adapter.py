@@ -42,6 +42,7 @@ class RFDETRBackend(DetectionBackend):
         tc = TrainConfig(dataset_dir=".", output_dir=".")
         self.model = build_model_from_config(mc, tc)
         self.criterion, self.postprocess = build_criterion_from_config(mc, tc)
+        self.num_classes = num_classes
         self.device = torch.device("cpu")
         print(f"[{self.name}] 官方模型构建完成 nc={num_classes} "
               f"params={sum(p.numel() for p in self.model.parameters())}")
@@ -74,15 +75,26 @@ class RFDETRBackend(DetectionBackend):
         tgts = self._targets(batch["targets"], h, w)
         outputs = self.model(images)
         losses = self.criterion(outputs, tgts)
-        total = sum(v for v in losses.values() if torch.is_tensor(v))
-        total.backward()
-        parts = {k: float(v.detach()) for k, v in losses.items() if torch.is_tensor(v) and v.ndim == 0}
-        parts["total"] = float(total.detach())
+        # 只累加以 loss 开头的项；class_error/cardinality_error 是指标，不能进 total
+        loss_terms = {k: v for k, v in losses.items()
+                      if k.startswith("loss") and torch.is_tensor(v)}
+        total = sum(loss_terms.values())
+        parts = {k: float(v.detach()) for k, v in loss_terms.items()}
+        parts["total"] = total
         return parts
 
     @torch.no_grad()
-    def predict(self, image: Any, confidence: float, iou: float) -> List[Dict[str, Any]]:
-        raise NotImplementedError("M6 推理解码待接入")
+    def predict(self, image: Any, confidence: float = 0.25,
+                iou: float = 0.45) -> List[Dict[str, Any]]:
+        from benchmark.models.base.postprocess import decode_detr, prepare_input
+        self.set_eval()
+        h, w = image.shape[:2]
+        tensor, scale, pad_x, pad_y = prepare_input(image, self.input_size)
+        tensor = tensor.to(self.device)
+        out = self.model(tensor)
+        return decode_detr(out["pred_logits"], out["pred_boxes"], self.num_classes,
+                           confidence, self.input_size, scale, pad_x, pad_y, w, h)
 
-    def validate(self, dataset: Any) -> Dict[str, float]:
-        raise NotImplementedError("M6 评测待接入 COCOEvaluator")
+    def validate(self, dataset, gt_json: Optional[str] = None,
+                 conf: float = 0.001, iou: float = 0.65) -> Dict[str, float]:
+        return super().validate(dataset, gt_json=gt_json, conf=conf, iou=iou)

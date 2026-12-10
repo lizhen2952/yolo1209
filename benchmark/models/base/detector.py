@@ -1,18 +1,21 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""六种模型共用的 DetectionBackend 接口。训练和推理接口分离。"""
+"""六种模型共用的 DetectionBackend 接口。
+
+对外签名与开发文档一致：
+    load(weights_path, device) / predict(image, conf, iou) /
+    train(dataset, config) / validate(dataset) / export(output_dir, format) / unload()
+内部另有 set_train()/set_eval() 控制 module 模式，避免与 train() 重名。
+"""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import torch
 
 
 class DetectionBackend(ABC):
-    """模型适配器接口：各模型必须独立实现，不共用简化网络。"""
-
     name: str = "base"
     family: str = "base"
     variant: str = ""
@@ -21,29 +24,56 @@ class DetectionBackend(ABC):
         self.config = config
         self.model: Optional[torch.nn.Module] = None
         self.device = torch.device("cpu")
+        self.num_classes: int = 0
+        self.input_size = tuple(config.get("input_size", (640, 640)))
+
+    # ---------- 构建 / 加载 ----------
+    @abstractmethod
+    def build(self, num_classes: int, pretrained: Optional[str] = None) -> None: ...
 
     @abstractmethod
-    def build(self, num_classes: int, pretrained: Optional[str] = None) -> None:
-        """构建官方/可信原生网络结构。不得用简化网络冒充。"""
+    def load(self, weights_path: str, device: str) -> None: ...
 
-    @abstractmethod
-    def load(self, weights_path: str, device: str) -> None:
-        """加载并校验权重（SHA256 + 结构键匹配）。"""
-
+    # ---------- 训练 ----------
     @abstractmethod
     def train_step(self, batch: Dict[str, Any]) -> Dict[str, float]:
-        """单 batch 前向 + 损失 + 反向（由 Trainer 控制 optimizer）。"""
+        """单 batch 前向 + 损失 + 反向（optimizer 由 Trainer 控制）。"""
 
-    @abstractmethod
-    def predict(self, image: Any, confidence: float, iou: float) -> List[Dict[str, Any]]:
-        """推理；返回 [{class_id, confidence, bbox_xyxy}]，坐标为原图像素。"""
+    def train(self, dataset, config: Dict[str, Any]) -> Dict[str, Any]:
+        """高层训练入口（文档签名）。"""
+        from benchmark.training.pipeline import run_training
 
+        return run_training(self, dataset, config)
+
+    # ---------- 推理 / 评测 ----------
     @abstractmethod
-    def validate(self, dataset: Any) -> Dict[str, float]:
-        """在统一 Dataset 上验证，返回统一指标字典。"""
+    def predict(self, image: Any, confidence: float = 0.25, iou: float = 0.45) -> List[Dict[str, Any]]:
+        """原图推理，返回 [{class_id, confidence, bbox_xyxy}]，像素坐标。"""
+
+    def validate(self, dataset, gt_json: Optional[str] = None,
+                 conf: float = 0.001, iou: float = 0.65) -> Dict[str, float]:
+        """全量预测 + COCO 评测（不是逐 batch 平均）。"""
+        from benchmark.evaluation.runner import evaluate_dataset
+
+        return evaluate_dataset(self, dataset, gt_json=gt_json, conf=conf, iou=iou)
 
     def export(self, output_dir: str, format: str = "onnx") -> str:
         raise NotImplementedError(f"{self.name}: export({format}) 未实现")
+
+    # ---------- 模式 / 资源 ----------
+    def set_train(self) -> None:
+        if self.model is not None:
+            self.model.train()
+
+    def set_eval(self) -> None:
+        if self.model is not None:
+            self.model.eval()
+
+    def to(self, device) -> "DetectionBackend":
+        self.device = torch.device(device)
+        if self.model is not None:
+            self.model.to(self.device)
+        return self
 
     def unload(self) -> None:
         if self.model is not None:
@@ -54,11 +84,3 @@ class DetectionBackend(ABC):
 
     def parameters(self):
         return self.model.parameters() if self.model is not None else iter(())
-
-    def train(self) -> None:
-        if self.model is not None:
-            self.model.train()
-
-    def eval(self) -> None:
-        if self.model is not None:
-            self.model.eval()

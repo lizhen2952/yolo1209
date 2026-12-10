@@ -47,6 +47,7 @@ class RTDETRv2Backend(DetectionBackend):
         )
         self.model = self.cfg.model
         self.criterion = self.cfg.criterion
+        self.num_classes = num_classes
         print(f"[{self.name}] 官方模型构建完成 nc={num_classes} "
               f"params={sum(p.numel() for p in self.model.parameters())}")
 
@@ -83,14 +84,22 @@ class RTDETRv2Backend(DetectionBackend):
         outputs = self.model(images, tgts)  # 官方 CDN 去噪需要 targets
         losses = self.criterion(outputs, tgts)
         total = sum(v for v in losses.values() if torch.is_tensor(v))
-        total.backward()
         parts = {k: float(v.detach()) for k, v in losses.items() if torch.is_tensor(v) and v.ndim == 0}
-        parts["total"] = float(total.detach())
+        parts["total"] = total
         return parts
 
     @torch.no_grad()
-    def predict(self, image: Any, confidence: float, iou: float) -> List[Dict[str, Any]]:
-        raise NotImplementedError("M5 推理解码待接入")
+    def predict(self, image: Any, confidence: float = 0.25,
+                iou: float = 0.45) -> List[Dict[str, Any]]:
+        from benchmark.models.base.postprocess import decode_detr, prepare_input
+        self.set_eval()
+        h, w = image.shape[:2]
+        tensor, scale, pad_x, pad_y = prepare_input(image, self.input_size)
+        tensor = tensor.to(self.device)
+        out = self.model(tensor)
+        return decode_detr(out["pred_logits"], out["pred_boxes"], self.num_classes,
+                           confidence, self.input_size, scale, pad_x, pad_y, w, h)
 
-    def validate(self, dataset: Any) -> Dict[str, float]:
-        raise NotImplementedError("M5 评测待接入 COCOEvaluator")
+    def validate(self, dataset, gt_json: Optional[str] = None,
+                 conf: float = 0.001, iou: float = 0.65) -> Dict[str, float]:
+        return super().validate(dataset, gt_json=gt_json, conf=conf, iou=iou)
