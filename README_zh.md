@@ -53,6 +53,17 @@ python scripts/verify_index.py --samples 1000 --visual 20
 python scripts/audit_dataset.py
 ```
 
+## 预训练权重
+
+```bash
+python scripts/download_weights.py   # 下载 6 个官方权重到 pretrained/，并生成 SHA256SUMS.txt
+```
+
+来源：YOLOv5 取 `ultralytics/yolov5` v7.0；YOLOv8/YOLO11 取 `ultralytics/assets` v8.4.0。GitHub 直连不稳时脚本自动走 `gh-proxy.com` 镜像。
+
+- 官方权重 `nc=80`，本项目 `nc=5`：backbone/neck 全量加载，分类头按形状跳过并随机初始化，**必须微调后才能用于检测**
+- 加载会打印并记录匹配比例、跳过层数、SHA256；匹配比例低于 50% 直接失败
+
 ## 训练
 
 ```bash

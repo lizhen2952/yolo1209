@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -28,6 +29,28 @@ from benchmark.models.base.detector import DetectionBackend  # noqa: E402
 from benchmark.models.base.weights import (  # noqa: E402
     extract_state_dict, filter_state_dict, load_checkpoint, load_report, verify_weights,
 )
+
+
+@contextmanager
+def legacy_yolov5_modules():
+    """官方 yolov5 checkpoint 的 pickle 使用旧式 `models.xxx` 类路径。
+
+    仅在该次反序列化期间临时加入 yolov5 包目录，结束后移除路径并清理
+    由它引入的顶层 models/utils 模块，避免污染其它模型的命名空间。
+    """
+    p = str(TP / "yolov5")
+    sys.path.insert(0, p)
+    try:
+        yield
+    finally:
+        while p in sys.path:
+            sys.path.remove(p)
+        for name in list(sys.modules):
+            if name != "models" and not name.startswith(("models.", "utils.")) and name != "utils":
+                continue
+            f = str(getattr(sys.modules[name], "__file__", "") or "").replace("\\", "/")
+            if "yolov5" in f:
+                del sys.modules[name]
 
 
 class YOLOv5Backend(DetectionBackend):
@@ -68,12 +91,14 @@ class YOLOv5Backend(DetectionBackend):
             raise RuntimeError("必须先 build()")
         self.weights_sha256 = verify_weights(
             weights_path, self.config.get("weights_sha256"))
-        ckpt = load_checkpoint(weights_path)
+        with legacy_yolov5_modules():
+            ckpt = load_checkpoint(weights_path)
         state = extract_state_dict(ckpt)  # 兼容 model_state_dict / model / state_dict
         kept, skipped = filter_state_dict(self.model, state)  # 跳过分类头等形状不符层
         missing, unexpected = self.model.load_state_dict(kept, strict=False)
-        if len(unexpected) or len(missing) > 5:
-            raise RuntimeError(f"权重结构不匹配 missing={len(missing)} unexpected={len(unexpected)}")
+        if len(unexpected) > 0:
+            raise RuntimeError(f"权重含模型不存在的键 unexpected={len(unexpected)}")
+        # 分类头/anchor buffer 因 nc 不同必然缺失；是否“大量层未加载”由匹配比例判定
         rep = load_report(self.model, kept)
         if rep["matched_ratio"] < 0.5:
             raise RuntimeError(f"权重匹配比例过低 {rep['matched_ratio']}，检查权重与模型是否对应")

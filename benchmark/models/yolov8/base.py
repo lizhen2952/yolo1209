@@ -77,8 +77,8 @@ class YOLOv8FamilyBackend(DetectionBackend):
         state = extract_state_dict(ckpt)  # 兼容 model_state_dict / model / state_dict
         kept, skipped = filter_state_dict(self.model, state)  # 跳过分类头等形状不符层
         missing, unexpected = self.model.load_state_dict(kept, strict=False)
-        if len(unexpected) or len(missing) > 10:
-            raise RuntimeError(f"权重结构不匹配 missing={len(missing)} unexpected={len(unexpected)}")
+        if len(unexpected) > 0:
+            raise RuntimeError(f"权重含模型不存在的键 unexpected={len(unexpected)}")
         rep = load_report(self.model, kept)
         if rep["matched_ratio"] < 0.5:
             raise RuntimeError(f"权重匹配比例过低 {rep['matched_ratio']}，检查权重与模型是否对应")

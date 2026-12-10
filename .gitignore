@@ -33,6 +33,9 @@ __pycache__/
 .venv/
 envs/
 
+# IDE
+.vscode/
+
 # 系统
 .DS_Store
 Thumbs.db
