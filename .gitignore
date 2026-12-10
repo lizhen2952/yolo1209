@@ -1,0 +1,36 @@
+# 数据与索引（不可提交原始图片、索引、导出）
+data/
+reports/
+
+# 权重与模型产物
+*.pt
+*.pth
+*.onnx
+*.engine
+*.ckpt
+runs/
+output/
+
+# 第三方包中随 wheel 附带的示例图片/资产
+third_party/**/data/images/
+third_party/**/assets/
+third_party/**/*.jpg
+third_party/**/*.png
+third_party/**/*.pt
+third_party/**/*.pth
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# 环境
+.env
+.venv/
+envs/
+
+# 系统
+.DS_Store
+Thumbs.db

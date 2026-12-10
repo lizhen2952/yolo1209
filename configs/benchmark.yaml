@@ -1,0 +1,61 @@
+seed: 42
+input_size: [640, 640]
+epochs: 50
+amp: false
+grad_accum: 1
+device: auto
+
+models:
+  - id: M1
+    name: yolov5m
+    family: yolo5
+    variant: m
+    enabled: true
+    source: official_ultralytics_yolov5_repo
+    weights: pretrained/yolov5m.pt
+    license: AGPL-3.0
+    note: 独立实现网络与训练逻辑，不调用 Ultralytics Python 包或 Trainer；保留原结构/损失/分配策略。
+  - id: M2
+    name: yolov8m
+    family: yolo8
+    variant: m
+    enabled: true
+    source: official_architecture_reference
+    weights: pretrained/yolov8m.pt
+    license: AGPL-3.0
+  - id: M3
+    name: yolo11m
+    family: yolo11
+    variant: m
+    enabled: true
+    source: official_architecture_reference
+    weights: pretrained/yolo11m.pt
+    license: AGPL-3.0
+  - id: M4
+    name: rtmdet_tiny
+    family: rtmdet
+    variant: tiny
+    enabled: true
+    source: official_mmdetection
+    weights: pretrained/rtmdet_tiny.pth
+    license: Apache-2.0
+  - id: M5
+    name: rtdetrv2_r18vd
+    family: rtdetrv2
+    variant: r18vd
+    enabled: true
+    source: official_lyuwenyu_RT-DETR
+    weights: pretrained/rtdetrv2_r18vd.pth
+    license: Apache-2.0
+  - id: M6
+    name: rf_detr_small
+    family: rfdetr
+    variant: small
+    enabled: true
+    source: official_roboflow_rf-detr
+    weights: pretrained/rf_detr_small.pth
+    license: Apache-2.0_pending_verification
+
+evaluation:
+  metrics: [mAP50, mAP50_95, AP75, precision, recall, per_class_ap, per_scene_recall, fps, latency_ms, peak_vram_mb, params, model_size]
+  low_confidence_classes: [3]

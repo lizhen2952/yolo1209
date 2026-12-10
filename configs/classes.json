@@ -1,0 +1,12 @@
+{
+  "ontology_version": "cls_v001",
+  "classes": [
+    {"id": 0, "name": "patient", "supercategory": "clinical"},
+    {"id": 1, "name": "medical_staff", "supercategory": "clinical"},
+    {"id": 2, "name": "lead_vest", "supercategory": "protective_equipment"},
+    {"id": 3, "name": "lead_neck", "supercategory": "protective_equipment"},
+    {"id": 4, "name": "ct_bed", "supercategory": "equipment"}
+  ],
+  "low_confidence_classes": [3],
+  "note": "TXT 真源中的类别编号从 0 开始，索引不得重排。"
+}

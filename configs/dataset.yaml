@@ -1,0 +1,24 @@
+dataset_version: dataset_v001
+source_root: D:/data/merged_dataset_split
+images:
+  train: train/img
+  val: val/img
+  test: test/img
+labels:
+  train: train/mask
+  val: val/mask
+  test: test/mask
+image_suffix: .jpg
+label_suffix: .txt
+scene:
+  frame_pattern: "^(?P<scene>.+?)_frame_(?P<frame>\\d+)$"
+  fallback: filename_without_suffix
+index:
+  root: data/index
+  version: v001
+  overwrite_existing: false
+coordinate:
+  source_format: yolo_normalized_cxcywh
+  internal_format: image_pixel_xyxy
+  clip_to_image: false
+  clip_policy: warn
