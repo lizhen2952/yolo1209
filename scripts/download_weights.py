@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""下载七个官方预训练权重到 pretrained/，并输出 SHA256。
+"""下载八个官方预训练权重到 pretrained/，并输出 SHA256。
 
 GitHub 直连不稳定，优先走 gh-proxy 镜像；支持断点续传（curl -C -）。
 
@@ -33,6 +33,7 @@ FILES = {
     "yolo11n.pt": ASSETS,
     "yolo11s.pt": ASSETS,
     "yolo11l.pt": ASSETS,
+    "yolo26n.pt": ASSETS,
 }
 
 

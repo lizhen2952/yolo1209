@@ -37,7 +37,7 @@ class YOLOv8FamilyBackend(DetectionBackend):
 
     def __init__(self, config: Dict[str, Any]):
         super().__init__(config)
-        self.criterion: Optional[v8DetectionLoss] = None
+        self.criterion: Optional[Any] = None
         self.strides: List[int] = []
         self.variant = str(config.get("variant", "m")).lower()
         stem = type(self).__name__.replace("Backend", "").lower()  # yolov8 / yolo11
@@ -48,6 +48,9 @@ class YOLOv8FamilyBackend(DetectionBackend):
         if explicit:
             return explicit
         return str(TP / f"ultralytics/cfg/models/custom/{self.cfg_name}{self.variant}.yaml")
+
+    def _make_criterion(self):
+        return v8DetectionLoss(self.model)
 
     def build(self, num_classes: int, pretrained: Optional[str] = None) -> None:
         cfg = self._cfg_path()
@@ -64,7 +67,7 @@ class YOLOv8FamilyBackend(DetectionBackend):
 
         from ultralytics.utils import DEFAULT_CFG_DICT
         self.model.args = SimpleNamespace(**DEFAULT_CFG_DICT)
-        self.criterion = v8DetectionLoss(self.model)
+        self.criterion = self._make_criterion()
         print(f"[{self.name}] 官方模型构建完成 nc={num_classes} "
               f"variant={self.variant} params={sum(p.numel() for p in self.model.parameters())}")
 
@@ -86,7 +89,7 @@ class YOLOv8FamilyBackend(DetectionBackend):
             raise RuntimeError(f"权重匹配比例过低 {rep['matched_ratio']}，检查权重与模型是否对应")
         self.device = torch.device(device)
         self.model.to(self.device)
-        self.criterion = v8DetectionLoss(self.model)
+        self.criterion = self._make_criterion()
         self.load_stats = {**rep, "skipped_by_shape": len(skipped),
                            "missing": len(missing), "unexpected": len(unexpected),
                            "sha256": self.weights_sha256}

@@ -45,6 +45,12 @@ class DetectionBackend(ABC):
 
         return run_training(self, dataset, config)
 
+    def on_train_start(self, config: Dict[str, Any]) -> None:
+        """Optional hook for backend-specific training setup."""
+
+    def on_train_epoch_end(self, epoch: int) -> None:
+        """Optional hook for backend-specific per-epoch updates."""
+
     # ---------- 推理 / 评测 ----------
     @abstractmethod
     def predict(self, image: Any, confidence: float = 0.25, iou: float = 0.45) -> List[Dict[str, Any]]:

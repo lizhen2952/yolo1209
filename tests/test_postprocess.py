@@ -11,7 +11,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from benchmark.models.base.postprocess import decode_yolov8, restore  # noqa: E402
+from benchmark.models.base.postprocess import decode_yolo26, decode_yolov8, restore  # noqa: E402
 
 
 class TestDecodeYOLOv8(unittest.TestCase):
@@ -30,6 +30,18 @@ class TestDecodeYOLOv8(unittest.TestCase):
         back = restore(boxes, 0.5, 0.0, 0.0, 2560, 1440)
         self.assertAlmostEqual(float(back[0, 2]), 1280.0)
         self.assertAlmostEqual(float(back[0, 3]), 1280.0)
+
+
+class TestDecodeYOLO26(unittest.TestCase):
+    def test_end2end_output_skips_nms(self):
+        pred = torch.tensor([[
+            [10.0, 20.0, 30.0, 40.0, 0.9, 2.0],
+            [0.0, 0.0, 10.0, 10.0, 0.1, 1.0],
+        ]])
+        out = decode_yolo26(pred, 0.5, 1.0, 0.0, 0.0, 640, 480)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["class_id"], 2)
+        self.assertEqual(out[0]["bbox_xyxy"], [10.0, 20.0, 30.0, 40.0])
 
 
 if __name__ == "__main__":

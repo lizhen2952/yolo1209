@@ -88,6 +88,22 @@ def _apply_nms(boxes, scores, labels, iou, nms_type, sigma, method, score_thr):
     return batched_nms(boxes, scores, labels, iou)
 
 
+def decode_yolo26(pred: torch.Tensor, conf: float,
+                  scale: float, pad_x: float, pad_y: float,
+                  orig_w: int, orig_h: int) -> List[Dict[str, Any]]:
+    """Decode YOLO26 end-to-end output ``(B, N, 6)`` without NMS."""
+    p = pred[0]
+    if p.ndim != 2 or p.shape[-1] != 6:
+        raise ValueError(f"YOLO26 output must be (B,N,6), got {tuple(pred.shape)}")
+    keep = p[:, 4] > conf
+    if keep.sum() == 0:
+        return []
+    boxes = restore(p[keep, :4], scale, pad_x, pad_y, orig_w, orig_h)
+    scores = p[keep, 4]
+    labels = p[keep, 5].long()
+    return to_results(boxes, scores, labels)
+
+
 def decode_yolov5(pred: torch.Tensor, nc: int, conf: float, iou: float,
                   scale: float, pad_x: float, pad_y: float,
                   orig_w: int, orig_h: int,

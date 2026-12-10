@@ -2,7 +2,7 @@
 
 YOLO 目标检测对比框架，独立于 Ultralytics 训练流程：TXT 为唯一标注真源，自建 Dataset Index，统一训练与 COCO 评测。
 
-对比范围：**YOLOv5 / YOLOv8 / YOLO11 三个版本，共 7 个模型，包含 s/l 与额外 YOLO11n**。
+对比范围：**YOLOv5 / YOLOv8 / YOLO11 / YOLO26 四个版本，共 8 个模型，包含 s/l、YOLO11n 与 YOLO26n**。
 本机无 GPU，仅做接入与冒烟；正式训练在云服务器，推理支持 CPU/GPU。
 
 ## 目录
@@ -56,7 +56,7 @@ python scripts/audit_dataset.py
 ## 预训练权重
 
 ```bash
-python scripts/download_weights.py   # 下载 7 个官方权重到 pretrained/，并生成 SHA256SUMS.txt
+python scripts/download_weights.py   # 下载 8 个官方权重到 pretrained/，并生成 SHA256SUMS.txt
 ```
 
 来源：YOLOv5 取 `ultralytics/yolov5` v7.0；YOLOv8/YOLO11 取 `ultralytics/assets` v8.4.0。GitHub 直连不稳时脚本自动走 `gh-proxy.com` 镜像。
@@ -115,6 +115,8 @@ evaluation:
 
 `type: hard` 保持原有 batched NMS 口径；设为 `soft` 后按类别衰减重叠框分数，仅保留高于评分阈值的框。`iou`/`val_iou` 同时作为 soft-NMS 的 IoU 阈值。
 
+YOLO26 使用 one-to-one 端到端头，直接输出 `[B, max_det, 6]`，不经过上述 hard/soft NMS。
+
 训练侧：`amp: true`（仅 CUDA 生效）+ 每模型差异化优化器（YOLOv5 SGD 0.01，YOLOv8/11 AdamW 0.001），避免 s/l 档因 batch 与收敛特性差异导致对比失真。
 
 ## 模型矩阵
@@ -128,8 +130,11 @@ evaluation:
 | M5 | YOLO11s | s | ✅ | ✅ | ✅ | ✅ |
 | M6 | YOLO11l | l | ✅ | ✅ | ✅ | ✅ |
 | M7 | YOLO11n | n | ✅ | ✅ | ✅ | ✅ |
+| M8 | YOLO26n | n | ✅ | ✅ | ✅ | ✅ |
 
 M7 使用 `custom/yolo11n.yaml`，当前 5 类结构约 2.59M 参数；官方 80 类权重加载到 5 类模型时匹配率约 98.24%。
+
+M8 使用 `custom/yolo26n.yaml`，当前 5 类结构约 2.51M 参数；官方 80 类权重加载到 5 类模型时匹配率约 96.36%，推理采用无 NMS 的 one-to-one 分支。
 
 变体由 `configs/benchmark.yaml` 的 `variant` 决定（`n` / `s` / `l`），适配器按 `variant` 加载官方 YAML：
 
@@ -138,10 +143,12 @@ M7 使用 `custom/yolo11n.yaml`，当前 5 类结构约 2.59M 参数；官方 80
 | YOLOv5 | - | `yolov5s.yaml` | `yolov5l.yaml` |
 | YOLOv8 | - | `custom/yolov8s.yaml` | `custom/yolov8l.yaml` |
 | YOLO11 | `custom/yolo11n.yaml` | `custom/yolo11s.yaml` | `custom/yolo11l.yaml` |
+| YOLO26 | `custom/yolo26n.yaml` | - | - |
 
 ## 工程说明
 
 - **命名空间隔离**：环境里可能存在其它仓库的同名 `ultralytics`。三个适配器统一通过 `benchmark/models/base/thirdparty.py::ensure_package` 校验来源，确保加载 `third_party/` 内官方源码；来源不符直接报错。
+- **YOLO26 接入**：`YOLO26Backend` 使用 `third_party/ultralytics_pkg` 内的 `DetectionModel` 与 `E2ELoss`，不安装也不调用 pip 版 `ultralytics`。
 - **官方源码补丁**：`third_party/yolov5_pkg` 有 3 处最小补丁（移除 `sys.path` 注入、两处改包内绝对导入），见 `third_party/PATCHES.md`；模型结构与损失未改动。
 - **权重完整性**：`load()` 计算 SHA256，可用配置 `weights_sha256` 强校验；按形状过滤不匹配层，支持 80 类官方权重加载到 5 类模型。
 - **导出**：`export(dir, "onnx")`，opset 12，动态 batch。

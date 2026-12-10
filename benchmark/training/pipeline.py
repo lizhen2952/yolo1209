@@ -144,6 +144,7 @@ def run_training(backend, train_dataset, config: Dict[str, Any]) -> Dict[str, An
     set_seed(seed)
     out_dir.mkdir(parents=True, exist_ok=True)
     device = backend.device
+    backend.on_train_start(config)
 
     optimizer = build_optimizer(backend.model, opt_name, lr, weight_decay)
     scheduler = build_scheduler(optimizer, epochs, int(config.get("warmup_epochs", 1)))
@@ -204,6 +205,7 @@ def run_training(backend, train_dataset, config: Dict[str, Any]) -> Dict[str, An
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
 
+        backend.on_train_epoch_end(epoch)
         row: Dict[str, Any] = {"epoch": epoch + 1, **train_metrics}
         if val_dataset is not None:
             val_metrics = backend.validate(val_dataset, gt_json=gt_json,
