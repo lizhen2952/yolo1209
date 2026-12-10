@@ -19,8 +19,7 @@ class TestDecodeYOLOv8(unittest.TestCase):
         """官方 eval 输出已是 cxcywh 像素；解码后应等于 cx±w/2，而不是再叠加 anchor。"""
         pred = torch.zeros(1, 4 + 5, 1)
         pred[0, :, 0] = torch.tensor([320.0, 320.0, 100.0, 50.0, 0.9, 0, 0, 0, 0])
-        out = decode_yolov8(pred, [8, 16, 32], 5, 0.001, 0.45, (640, 640),
-                            1.0, 0.0, 0.0, 640, 640)
+        out = decode_yolov8(pred, 5, 0.001, 0.45, 1.0, 0.0, 0.0, 640, 640)
         self.assertEqual(len(out), 1)
         box = out[0]["bbox_xyxy"]
         for got, exp in zip(box, [270.0, 295.0, 370.0, 345.0]):

@@ -69,8 +69,7 @@ def decode_yolov5(pred: torch.Tensor, nc: int, conf: float, iou: float,
     return to_results(b, s, c)
 
 
-def decode_yolov8(pred: torch.Tensor, strides, nc: int, conf: float, iou: float,
-                  input_size: Tuple[int, int],
+def decode_yolov8(pred: torch.Tensor, nc: int, conf: float, iou: float,
                   scale: float, pad_x: float, pad_y: float,
                   orig_w: int, orig_h: int) -> List[Dict[str, Any]]:
     """YOLOv8/YOLO11 eval 输出：(1, 4+nc, N)。
@@ -78,7 +77,6 @@ def decode_yolov8(pred: torch.Tensor, strides, nc: int, conf: float, iou: float,
     官方 Detect._inference 已执行 DFL + dist2bbox(xywh=True) * strides，
     前 4 通道就是输入尺度的 (cx, cy, w, h) 像素值；这里只需转 xyxy，
     不能再叠加 anchor 偏移（会导致二次解码、框全错）。
-    strides 参数仅为接口兼容保留，不参与计算。
     """
     p = pred[0].transpose(0, 1)  # (N, 4+nc)
     scores_all = p[:, 4:4 + nc]
@@ -94,22 +92,3 @@ def decode_yolov8(pred: torch.Tensor, strides, nc: int, conf: float, iou: float,
     boxes, s, c = boxes[i], s[i], c[i]
     boxes = restore(boxes, scale, pad_x, pad_y, orig_w, orig_h)
     return to_results(boxes, s, c)
-
-
-def decode_detr(logits: torch.Tensor, boxes_cxcywh: torch.Tensor, nc: int,
-                conf: float, input_size: Tuple[int, int],
-                scale: float, pad_x: float, pad_y: float,
-                orig_w: int, orig_h: int) -> List[Dict[str, Any]]:
-    """DETR 系（RT-DETRv2 / RF-DETR）：归一化 cxcywh + sigmoid logits，无 NMS。"""
-    scores_all = logits[0][:, :nc].sigmoid()
-    scores, cls = scores_all.max(dim=1)
-    keep = scores > conf
-    if keep.sum() == 0:
-        return []
-    b = boxes_cxcywh[0][keep]
-    cx, cy, w, h = b.unbind(-1)
-    tw, th = input_size
-    boxes = torch.stack([(cx - w / 2) * tw, (cy - h / 2) * th,
-                         (cx + w / 2) * tw, (cy + h / 2) * th], dim=-1)
-    boxes = restore(boxes, scale, pad_x, pad_y, orig_w, orig_h)
-    return to_results(boxes, scores[keep], cls[keep])

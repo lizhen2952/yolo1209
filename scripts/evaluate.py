@@ -60,8 +60,10 @@ def main() -> None:
     if args.weights:
         backend.load(args.weights, resolve_device(args.device))
 
+    ev_cfg = bench.get("evaluation", {})
     metrics = backend.validate(ds, gt_json=f"data/exports/coco/instances_{args.split}.json",
-                               conf=args.conf, iou=args.iou)
+                               conf=args.conf, iou=args.iou,
+                               low_confidence_classes=ev_cfg.get("low_confidence_classes"))
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
 
 

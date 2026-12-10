@@ -51,11 +51,13 @@ class DetectionBackend(ABC):
         """原图推理，返回 [{class_id, confidence, bbox_xyxy}]，像素坐标。"""
 
     def validate(self, dataset, gt_json: Optional[str] = None,
-                 conf: float = 0.001, iou: float = 0.65) -> Dict[str, float]:
+                 conf: float = 0.001, iou: float = 0.65,
+                 low_confidence_classes: Optional[List[int]] = None) -> Dict[str, Any]:
         """全量预测 + COCO 评测（不是逐 batch 平均）。"""
         from benchmark.evaluation.runner import evaluate_dataset
 
-        return evaluate_dataset(self, dataset, gt_json=gt_json, conf=conf, iou=iou)
+        return evaluate_dataset(self, dataset, gt_json=gt_json, conf=conf, iou=iou,
+                                low_confidence_classes=low_confidence_classes)
 
     def export(self, output_dir: str, format: str = "onnx") -> str:
         raise NotImplementedError(f"{self.name}: export({format}) 未实现")

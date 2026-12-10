@@ -67,7 +67,14 @@ python scripts/train.py --model M6 --epochs 50 --batch 16 --device cuda --amp
 python scripts/evaluate.py --model M3 --split val --weights runs/yolov8s/best.pt --device cuda
 ```
 
-输出 mAP50-95 / mAP50 / AP75 / APs/APm/APl / AR1/10/100 / 各类别 AP、AR。
+输出：
+
+- **精度**：mAP50-95 / mAP50 / AP75 / APs/APm/APl / AR1/10/100 / 各类别 AP、AR
+- **分场景 Recall@0.5**：按 `scene_id` 汇总，暴露跨视频泛化差异
+- **性能**：FPS、单图耗时（ms，仅推理不含读图）、参数量（M）、权重体积（MB，fp32）、CUDA 峰值显存（MB）
+- **低可信类别**：`lead_neck` 等实例过少的类别单独标注，不参与模型优劣判断（配置项 `evaluation.low_confidence_classes`）
+
+训练侧：`amp: true`（仅 CUDA 生效）+ 每模型差异化优化器（YOLOv5 SGD 0.01，YOLOv8/11 AdamW 0.001），避免 s/l 档因 batch 与收敛特性差异导致对比失真。
 
 ## 模型矩阵
 
