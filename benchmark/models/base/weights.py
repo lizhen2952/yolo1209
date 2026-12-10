@@ -63,6 +63,9 @@ def extract_state_dict(ckpt):
         return ckpt
     for key in ("model_state_dict", "model", "state_dict", "ema"):
         v = ckpt.get(key)
+        # 官方 ultralytics / yolov5 checkpoint 的 `model` 常是 nn.Module 实例
+        if isinstance(v, torch.nn.Module):
+            return v.state_dict()
         if isinstance(v, dict) and v and all(hasattr(t, "shape") for t in v.values()):
             return v
     return ckpt

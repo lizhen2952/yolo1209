@@ -106,14 +106,17 @@ def main() -> None:
     weights = model_cfg.get("weights")
     weights_load = None
     if weights:
-        if Path(weights).exists():
-            weights_load = backend.load(weights, device)
+        wpath = Path(weights)
+        if not wpath.is_absolute():  # 相对项目根，避免受运行目录影响
+            wpath = Path(__file__).resolve().parents[1] / wpath
+        if wpath.exists():
+            weights_load = backend.load(str(wpath), device)
         elif args.allow_random_init:
-            print(f"[warn] 权重 {weights} 不存在，按 --allow-random-init 随机初始化")
+            print(f"[warn] 权重 {wpath} 不存在，按 --allow-random-init 随机初始化")
             weights_load = {"status": "random_init", "reason": "weights not found"}
         else:
             raise SystemExit(
-                f"预训练权重不存在: {weights}\n"
+                f"预训练权重不存在: {wpath}\n"
                 f"请先下载官方权重，或仅做冒烟时加 --allow-random-init。"
             )
 
@@ -134,7 +137,7 @@ def main() -> None:
         "index_version": version,
         "val_dataset": val_ds,
         "gt_json": gt_json,
-        "weights": weights,
+        "weights": str(wpath) if weights else None,
         "weights_load": weights_load,
         "_snapshot": {
             "benchmark_model": model_cfg,
